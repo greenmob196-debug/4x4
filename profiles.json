@@ -1,0 +1,155 @@
+{
+  "schema_version": "1.0.0",
+  "active_profile": "senior",
+  "demo_mode": false,
+  "demo_mode_multiplier": {
+    "description": "În modul demo se suprascriu explicit pragurile de timp pentru demonstrații rapide pe stand.",
+    "inactivity_seconds": 15,
+    "watchdog_seconds": 12,
+    "production_watchdog_seconds": 25,
+    "cooldown_scale_factor": 0.25
+  },
+  "rfid_roles": {
+    "04A1B2C3": {
+      "role": "parent",
+      "label": "Părinte Principal"
+    },
+    "04D4E5F6": {
+      "role": "caregiver",
+      "label": "Îngrijitor Tura 1"
+    },
+    "04789ABC": {
+      "role": "senior",
+      "label": "Rezident Senior"
+    }
+  },
+  "notifications": {
+    "telegram_enabled": true,
+    "alert_media_policy": "metadata_only",
+    "allowed_media_policies": ["metadata_only", "snapshot_on_critical"],
+    "outbox_max_retries": 5,
+    "outbox_retry_backoff_sec": 30
+  },
+  "profiles": {
+    "senior": {
+      "display_name": "Senior — Monitorizare Autonomie & Siguranță",
+      "description": "Prioritizează detecția de gaz cu oprire automată prin releu, lipsa de activitate prelungită și intrarea în zone sensibile ROI.",
+      "rules": {
+        "gas_threshold": {
+          "enabled": true,
+          "raw_threshold": 380,
+          "ignore_during_warmup": true,
+          "relay_on_trigger": true,
+          "severity": "critical",
+          "cooldown_seconds": 60
+        },
+        "inactivity_seconds": {
+          "enabled": true,
+          "threshold_seconds": 1800,
+          "demo_override_seconds": 15,
+          "reset_on_pir": true,
+          "reset_on_vision": true,
+          "relay_on_trigger": false,
+          "severity": "warning",
+          "cooldown_seconds": 180
+        },
+        "pir_requires_rfid_window_sec": {
+          "enabled": false,
+          "window_seconds": 20,
+          "allowed_roles": ["caregiver", "parent", "senior"],
+          "relay_on_trigger": false,
+          "severity": "warning",
+          "cooldown_seconds": 45
+        },
+        "vision_roi_alert": {
+          "enabled": true,
+          "require_person_and_motion": true,
+          "suppress_when_authorized_rfid": false,
+          "relay_on_trigger": false,
+          "severity": "warning",
+          "cooldown_seconds": 60
+        }
+      }
+    },
+    "child": {
+      "display_name": "Child — Protecție Zonă Restricționată & Gaz",
+      "description": "Cere validare RFID de părinte/îngrijitor la activarea PIR în zona monitorizată și declanșează alertă rapidă la gaz sau prezență în ROI.",
+      "rules": {
+        "gas_threshold": {
+          "enabled": true,
+          "raw_threshold": 360,
+          "ignore_during_warmup": true,
+          "relay_on_trigger": true,
+          "severity": "critical",
+          "cooldown_seconds": 45
+        },
+        "inactivity_seconds": {
+          "enabled": false,
+          "threshold_seconds": 900,
+          "demo_override_seconds": 15,
+          "reset_on_pir": true,
+          "reset_on_vision": true,
+          "relay_on_trigger": false,
+          "severity": "info",
+          "cooldown_seconds": 120
+        },
+        "pir_requires_rfid_window_sec": {
+          "enabled": true,
+          "window_seconds": 15,
+          "allowed_roles": ["parent", "caregiver"],
+          "relay_on_trigger": false,
+          "severity": "critical",
+          "cooldown_seconds": 30
+        },
+        "vision_roi_alert": {
+          "enabled": true,
+          "require_person_and_motion": true,
+          "suppress_when_authorized_rfid": true,
+          "relay_on_trigger": false,
+          "severity": "critical",
+          "cooldown_seconds": 30
+        }
+      }
+    },
+    "caregiver": {
+      "display_name": "Caregiver — Vizite & Supraveghere Asistată",
+      "description": "Confirmă check-in-ul îngrijitorului prin RFID la detecție PIR, monitorizează gazul și inactivitatea și suprimă alertele ROI în timpul vizitelor autorizate.",
+      "rules": {
+        "gas_threshold": {
+          "enabled": true,
+          "raw_threshold": 380,
+          "ignore_during_warmup": true,
+          "relay_on_trigger": true,
+          "severity": "critical",
+          "cooldown_seconds": 60
+        },
+        "inactivity_seconds": {
+          "enabled": true,
+          "threshold_seconds": 1200,
+          "demo_override_seconds": 15,
+          "reset_on_pir": true,
+          "reset_on_vision": true,
+          "relay_on_trigger": false,
+          "severity": "warning",
+          "cooldown_seconds": 90
+        },
+        "pir_requires_rfid_window_sec": {
+          "enabled": true,
+          "window_seconds": 30,
+          "allowed_roles": ["caregiver", "parent"],
+          "relay_on_trigger": false,
+          "severity": "warning",
+          "cooldown_seconds": 60
+        },
+        "vision_roi_alert": {
+          "enabled": true,
+          "require_person_and_motion": false,
+          "suppress_when_authorized_rfid": true,
+          "relay_on_trigger": false,
+          "severity": "warning",
+          "cooldown_seconds": 60
+        }
+      }
+    }
+  }
+}

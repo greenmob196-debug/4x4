@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EdgeGuard Phase 1 API & WebSocket Contract",
+  "version": "1.0.0",
+  "authentication": {
+    "header": "X-API-Key",
+    "source": "/opt/edge_guard/.env (EDGE_API_KEY)",
+    "required_on": ["POST /api/telemetry", "POST /api/vision"]
+  },
+  "endpoints": {
+    "post_telemetry": {
+      "method": "POST",
+      "path": "/api/telemetry",
+      "description": "Telemetrie periodică și evenimente senzori trimise de Arduino Mega 2560 + ESP-12S (sau sim_node.py).",
+      "request_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gas_raw", "mq_warming_up", "pir", "rfid_uid", "temp_c"],
+        "properties": {
+          "gas_raw": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1023,
+            "description": "Citire ADC 10-bit MQ-2 de pe pinul analogic A0."
+          },
+          "mq_warming_up": {
+            "type": "boolean",
+            "description": "True în perioada de preîncălzire a rezistenței MQ-2 (ex. primele 60s de la pornire)."
+          },
+          "pir": {
+            "type": "boolean",
+            "description": "True când senzorul PIR (D2 / INT4) a detectat mișcare."
+          },
+          "rfid_uid": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9A-Fa-f]{8,14}$",
+            "description": "UID hex al cardului RC522 scanat sau null dacă nu există scanare în fereastra curentă."
+          },
+          "temp_c": {
+            "type": ["number", "null"],
+            "minimum": -20.0,
+            "maximum": 80.0,
+            "description": "Temperatura în grade Celsius citită de DHT11 (D22) sau null la eroare de citire."
+          }
+        }
+      },
+      "request_example": {
+        "gas_raw": 142,
+        "mq_warming_up": false,
+        "pir": true,
+        "rfid_uid": "04A1B2C3",
+        "temp_c": 23.5
+      },
+      "response_200_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok", "alarm", "relay"],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "alarm": {
+            "type": "boolean",
+            "description": "True dacă cel puțin o regulă de alarmă este activă pe backend."
+          },
+          "relay": {
+            "type": "boolean",
+            "description": "Starea comandată pentru releul 1 canal de pe D6 (ex. electrovalvă/ventilator/sirenă)."
+          }
+        }
+      },
+      "response_200_example": {
+        "ok": true,
+        "alarm": false,
+        "relay": false
+      },
+      "error_codes": {
+        "401": "Lipsă sau valoare invalidă pentru header-ul X-API-Key.",
+        "422": "Validare eșuată (ex. gas_raw în afara intervalului 0-1023 sau tip greșit)."
+      }
+    },
+    "post_vision": {
+      "method": "POST",
+      "path": "/api/vision",
+      "description": "Detecții de prezență și mișcare în Region of Interest (ROI) trimise de edge-vision.service.",
+      "request_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["person_present", "motion_in_roi", "roi_id", "confidence", "timestamp"],
+        "properties": {
+          "person_present": {
+            "type": "boolean",
+            "description": "True dacă o persoană este detectată în zona ROI monitorizată."
+          },
+          "motion_in_roi": {
+            "type": "boolean",
+            "description": "True dacă mișcarea depășește pragul configurat în interiorul ROI."
+          },
+          "roi_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Identificatorul zonei ROI (ex. main_zone, kitchen_entry)."
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "description": "Scorul de încredere normalizat al detectorului (0.0 - 1.0)."
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp ISO-8601 UTC al cadrului evaluat."
+          }
+        }
+      },
+      "request_example": {
+        "person_present": true,
+        "motion_in_roi": true,
+        "roi_id": "main_zone",
+        "confidence": 0.87,
+        "timestamp": "2026-12-09T14:55:00Z"
+      },
+      "response_200_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok", "alarm", "relay", "received_at"],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "alarm": {
+            "type": "boolean"
+          },
+          "relay": {
+            "type": "boolean"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "response_200_example": {
+        "ok": true,
+        "alarm": true,
+        "relay": false,
+        "received_at": "2026-12-09T14:55:00.142Z"
+      }
+    }
+  },
+  "websocket": {
+    "path": "/ws",
+    "direction": "server_to_client",
+    "target_consumer": "index.html (Kiosk 800x480 & AP client UI)",
+    "message_schema": {
+      "type": "object",
+      "required": [
+        "type",
+        "timestamp",
+        "active_profile",
+        "demo_mode",
+        "sensors",
+        "relay",
+        "alarm",
+        "events",
+        "outbox",
+        "system"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["state_snapshot", "state_update"]
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "active_profile": {
+          "type": "string",
+          "enum": ["senior", "child", "caregiver"]
+        },
+        "demo_mode": {
+          "type": "boolean"
+        },
+        "sensors": {
+          "type": "object",
+          "required": [
+            "gas_raw",
+            "mq_warming_up",
+            "pir",
+            "rfid_uid",
+            "rfid_role",
+            "temp_c",
+            "vision"
+          ],
+          "properties": {
+            "gas_raw": { "type": "integer", "minimum": 0, "maximum": 1023 },
+            "mq_warming_up": { "type": "boolean" },
+            "pir": { "type": "boolean" },
+            "rfid_uid": { "type": ["string", "null"] },
+            "rfid_role": { "type": ["string", "null"], "enum": ["parent", "caregiver", "senior", "unknown", null] },
+            "temp_c": { "type": ["number", "null"] },
+            "vision": {
+              "type": "object",
+              "required": ["person_present", "motion_in_roi", "roi_id", "confidence", "timestamp"],
+              "properties": {
+                "person_present": { "type": "boolean" },
+                "motion_in_roi": { "type": "boolean" },
+                "roi_id": { "type": "string" },
+                "confidence": { "type": "number" },
+                "timestamp": { "type": ["string", "null"], "format": "date-time" }
+              }
+            }
+          }
+        },
+        "relay": {
+          "type": "object",
+          "required": ["active", "source", "updated_at"],
+          "properties": {
+            "active": { "type": "boolean" },
+            "source": { "type": "string", "enum": ["auto", "manual", "fail_safe"] },
+            "updated_at": { "type": "string", "format": "date-time" }
+          }
+        },
+        "alarm": {
+          "type": "object",
+          "required": ["active", "level", "active_rules", "acknowledged"],
+          "properties": {
+            "active": { "type": "boolean" },
+            "level": { "type": "string", "enum": ["ok", "warning", "critical"] },
+            "active_rules": { "type": "array", "items": { "type": "string" } },
+            "acknowledged": { "type": "boolean" }
+          }
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 15,
+          "description": "Ultimele 15 evenimente ordonate descrescător după timestamp.",
+          "items": {
+            "type": "object",
+            "required": ["id", "timestamp", "rule", "severity", "message", "acknowledged"],
+            "properties": {
+              "id": { "type": "integer" },
+              "timestamp": { "type": "string", "format": "date-time" },
+              "rule": { "type": "string" },
+              "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+              "message": { "type": "string" },
+              "acknowledged": { "type": "boolean" }
+            }
+          }
+        },
+        "outbox": {
+          "type": "object",
+          "required": [
+            "pending_count",
+            "failed_count",
+            "last_sent_at",
+            "last_error",
+            "telegram_enabled",
+            "alert_media_policy"
+          ],
+          "properties": {
+            "pending_count": { "type": "integer", "minimum": 0 },
+            "failed_count": { "type": "integer", "minimum": 0 },
+            "last_sent_at": { "type": ["string", "null"], "format": "date-time" },
+            "last_error": { "type": ["string", "null"] },
+            "telegram_enabled": { "type": "boolean" },
+            "alert_media_policy": { "type": "string", "enum": ["metadata_only", "snapshot_on_critical"] }
+          }
+        },
+        "system": {
+          "type": "object",
+          "required": ["network", "storage", "node"],
+          "properties": {
+            "network": {
+              "type": "object",
+              "required": ["ap_ssid", "ap_ip", "ap_clients", "uplink_online", "wlan0_isolated"],
+              "properties": {
+                "ap_ssid": { "type": "string" },
+                "ap_ip": { "type": "string" },
+                "ap_clients": { "type": "integer", "minimum": 0 },
+                "uplink_online": { "type": "boolean" },
+                "wlan0_isolated": { "type": "boolean" }
+              }
+            },
+            "storage": {
+              "type": "object",
+              "required": ["db_size_mb", "disk_free_mb", "disk_used_pct"],
+              "properties": {
+                "db_size_mb": { "type": "number" },
+                "disk_free_mb": { "type": "integer" },
+                "disk_used_pct": { "type": "number" }
+              }
+            },
+            "node": {
+              "type": "object",
+              "required": ["status", "last_seen_at", "seconds_since_seen", "watchdog_timeout_sec"],
+              "properties": {
+                "status": { "type": "string", "enum": ["online", "stale", "offline"] },
+                "last_seen_at": { "type": ["string", "null"], "format": "date-time" },
+                "seconds_since_seen": { "type": ["number", "null"] },
+                "watchdog_timeout_sec": { "type": "integer" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "message_example": {
+      "type": "state_snapshot",
+      "timestamp": "2026-12-09T14:55:02Z",
+      "active_profile": "senior",
+      "demo_mode": false,
+      "sensors": {
+        "gas_raw": 142,
+        "mq_warming_up": false,
+        "pir": false,
+        "rfid_uid": "04D4E5F6",
+        "rfid_role": "caregiver",
+        "temp_c": 23.4,
+        "vision": {
+          "person_present": true,
+          "motion_in_roi": false,
+          "roi_id": "main_zone",
+          "confidence": 0.91,
+          "timestamp": "2026-12-09T14:54:59Z"
+        }
+      },
+      "relay": {
+        "active": false,
+        "source": "auto",
+        "updated_at": "2026-12-09T14:50:00Z"
+      },
+      "alarm": {
+        "active": false,
+        "level": "ok",
+        "active_rules": [],
+        "acknowledged": true
+      },
+      "events": [
+        {
+          "id": 104,
+          "timestamp": "2026-12-09T14:54:12Z",
+          "rule": "rfid_checkin",
+          "severity": "info",
+          "message": "Scan RFID autorizat: Îngrijitor Tura 1 (04D4E5F6)",
+          "acknowledged": true
+        }
+      ],
+      "outbox": {
+        "pending_count": 0,
+        "failed_count": 0,
+        "last_sent_at": "2026-12-09T14:40:15Z",
+        "last_error": null,
+        "telegram_enabled": true,
+        "alert_media_policy": "metadata_only"
+      },
+      "system": {
+        "network": {
+          "ap_ssid": "EdgeGuardAP",
+          "ap_ip": "192.168.4.1",
+          "ap_clients": 1,
+          "uplink_online": true,
+          "wlan0_isolated": true
+        },
+        "storage": {
+          "db_size_mb": 2.4,
+          "disk_free_mb": 19420,
+          "disk_used_pct": 28.4
+        },
+        "node": {
+          "status": "online",
+          "last_seen_at": "2026-12-09T14:55:01Z",
+          "seconds_since_seen": 1.0,
+          "watchdog_timeout_sec": 60
+        }
+      }
+    }
+  }
+}

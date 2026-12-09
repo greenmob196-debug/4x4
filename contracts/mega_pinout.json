@@ -1,0 +1,56 @@
+{
+  "board": "Arduino Mega 2560 Rev3",
+  "shield": "OSOYOO MEGA-IoT Shield (ESP-12S)",
+  "conflict_audit": "VERIFIED_ZERO_CONFLICTS",
+  "allocations": [
+    {
+      "peripheral": "ESP-12S Wi-Fi (integrat pe shield)",
+      "bus": "Hardware Serial1 (UART)",
+      "pins": ["D18 (TX1)", "D19 (RX1)"],
+      "voltage": "3.3V intern (level-shifter pe shield)",
+      "notes": "Setează jumperii de selecție serială de pe OSOYOO MEGA-IoT Shield pe poziția Hardware Serial1 (dreapta). Păstrează A8/A9 nealocați."
+    },
+    {
+      "peripheral": "RC522 RFID (header dedicat 8 pini pe shield)",
+      "bus": "Hardware SPI",
+      "pins": ["D50 (MISO)", "D51 (MOSI)", "D52 (SCK)", "D48 (SDA/SS)", "D49 (RST)"],
+      "voltage": "3.3V STRICT (nu conecta niciodată la 5V)",
+      "notes": "Header-ul dedicat RFID al OSOYOO MEGA-IoT mapează SDA/SS pe D48 și RST pe D49 (unele revizii folosesc D53 pentru SS). Păstrează D53 ca OUTPUT HIGH în setup() pentru SPI Master."
+    },
+    {
+      "peripheral": "PIR HC-SR501 (detecție mișcare)",
+      "bus": "External Hardware Interrupt (INT4)",
+      "pins": ["D2 (INT4)"],
+      "voltage": "5V",
+      "notes": "D18/D19 sunt ocupate de Serial1, iar D20/D21 de I2C. D2 (INT4) este pin cu interrupt hardware liber; D3 (INT5) rămâne rezervă."
+    },
+    {
+      "peripheral": "MQ-2 Senzor Gaz / Fum",
+      "bus": "Analog ADC (10-bit: 0-1023)",
+      "pins": ["A0"],
+      "voltage": "5V (încălzire ~150mA; recomandat rail 5V stabil)",
+      "notes": "Citește analogRead(A0) -> gas_raw (0-1023). Setează mq_warming_up=true în primele 60s după boot. Evită A8/A9."
+    },
+    {
+      "peripheral": "DHT11 Temperatură / Umiditate",
+      "bus": "Single-Wire Digital",
+      "pins": ["D22"],
+      "voltage": "5V (sau 3.3V cu modul breakout + rezistor pull-up)",
+      "notes": "Pin digital pe bara extinsă, zero conflict cu SPI/I2C/UART/PWM/Interrupts. Citește la interval >= 2s."
+    },
+    {
+      "peripheral": "Releu 1 Canal (acționare electrovalvă / ventilator / sirenă)",
+      "bus": "Digital Output",
+      "pins": ["D6"],
+      "voltage": "5V",
+      "notes": "Pin standard OSOYOO pentru releu. Inițializează digitalWrite(D6, RELAY_OFF) înainte de pinMode(D6, OUTPUT) pentru a evita declanșarea falsă la reset."
+    }
+  ],
+  "reserved_pins_do_not_use": [
+    { "pins": "D0, D1", "reason": "USB Serial0 (programare și consolă debug)" },
+    { "pins": "D18, D19", "reason": "Hardware Serial1 ocupat de modulul ESP-12S" },
+    { "pins": "D20, D21", "reason": "Magistrala I2C (SDA/SCL) rezervată pe shield" },
+    { "pins": "A8, A9", "reason": "Ruta alternativă SoftwareSerial ESP-12S de pe jumperii shield-ului" },
+    { "pins": "D53", "reason": "Hardware SPI SS al Mega 2560 — menținut OUTPUT HIGH pentru modul SPI Master" }
+  ]
+}

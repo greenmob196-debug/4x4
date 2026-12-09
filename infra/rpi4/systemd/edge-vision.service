@@ -1,0 +1,24 @@
+[Unit]
+Description=EdgeGuard Vision Pipeline Service
+After=network-online.target edge-core.service
+Wants=edge-core.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=video render
+WorkingDirectory=/opt/edge_guard
+EnvironmentFile=/opt/edge_guard/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/edge_guard/venv/bin/python /opt/edge_guard/vision.py
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/edge_guard -/mnt/ssd -/var/lib/edge_guard
+
+[Install]
+WantedBy=multi-user.target

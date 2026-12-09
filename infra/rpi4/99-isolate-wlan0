@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# /etc/NetworkManager/dispatcher.d/99-isolate-wlan0
+# Permissions: sudo chown root:root /etc/NetworkManager/dispatcher.d/99-isolate-wlan0
+#              sudo chmod 755 /etc/NetworkManager/dispatcher.d/99-isolate-wlan0
+#
+# Scop:
+#   1. Forteaza net.ipv4.ip_forward=0 dupa ce NetworkManager ridica wlan0 in modul shared.
+#   2. Aplica regula nftables FORWARD DROP exclusiv pentru pachetele venite din wlan0.
+#   3. Nu afecteaza eth0/usb0 si pastreaza accesul local INPUT catre 192.168.4.1:8000 (plus DHCP/DNS).
+set -euo pipefail
+
+IFACE="${1:-}"
+ACTION="${2:-}"
+TARGET_IFACE="wlan0"
+
+if [[ "${IFACE}" != "${TARGET_IFACE}" ]]; then
+  exit 0
+fi
+
+case "${ACTION}" in
+  up|dhcp4-change|reapply)
+    # Dezactiveaza IPv4 forwarding la nivel de kernel
+    /usr/sbin/sysctl -w net.ipv4.ip_forward=0 >/dev/null
+
+    # Incarca idempotent tabela dedicata nftables (fara flush global al regulilor sistemului)
+    /usr/sbin/nft delete table inet edgeguard_isolate 2>/dev/null || true
+    /usr/sbin/nft -f - <<'EOF'
+table inet edgeguard_isolate {
+  chain forward {
+    type filter hook forward priority filter - 10; policy accept;
+    iifname "wlan0" drop
+  }
+}
+EOF
+    logger -t edgeguard-net "Izolare aplicata pentru ${TARGET_IFACE}: ip_forward=0 si nftables forward drop."
+    ;;
+  down)
+    /usr/sbin/nft delete table inet edgeguard_isolate 2>/dev/null || true
+    ;;
+  *)
+    ;;
+esac

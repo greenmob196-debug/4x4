@@ -1,0 +1,23 @@
+[Unit]
+Description=EdgeGuard Core API Service (Uvicorn)
+After=network-online.target NetworkManager.service wlan0-powersave.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/opt/edge_guard
+EnvironmentFile=/opt/edge_guard/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/edge_guard/venv/bin/python -m uvicorn hub:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/edge_guard -/mnt/ssd -/var/lib/edge_guard
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1027 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=800, height=480, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EdgeGuard Kiosk 7"</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #131d31;
+      --surface-alt: #1b2842;
+      --border: #2c3e5e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --green-bg: #15803d;
+      --green-soft: #14532d;
+      --green-text: #86efac;
+      --orange-bg: #c2410c;
+      --orange-soft: #7c2d12;
+      --orange-text: #fdba74;
+      --red-bg: #dc2626;
+      --red-dark: #991b1b;
+      --red-text: #fecaca;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app {
+      width: 100vw;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: 54px auto 1fr 56px;
+      overflow: hidden;
+    }
+
+    /* 1. Top Status Bar (54px) */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 3px 8px;
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+      min-height: 54px;
+    }
+
+    .topbar-left,
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .tag-online {
+      background: var(--green-bg);
+      color: #ffffff;
+    }
+
+    .tag-offline {
+      background: var(--orange-bg);
+      color: #ffffff;
+    }
+
+    .tag-storage-ssd {
+      background: var(--green-soft);
+      color: var(--green-text);
+      border-color: #166534;
+    }
+
+    .tag-storage-sd {
+      background: var(--orange-soft);
+      color: var(--orange-text);
+      border-color: #9a3412;
+    }
+
+    .tag-warmup {
+      background: #b45309;
+      color: #ffffff;
+    }
+
+    .tag-hb {
+      background: var(--surface-alt);
+      color: #e2e8f0;
+      border-color: var(--border);
+      font-family: "DejaVu Sans Mono", ui-monospace, monospace;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .tag-hb.stale {
+      background: var(--red-dark);
+      color: #ffffff;
+      border-color: var(--red-bg);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* All interactive buttons MUST be >= 48px tall for 7" touch */
+    button {
+      font-family: inherit;
+      font-weight: 700;
+      min-height: 48px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      transition: transform 80ms ease, background-color 120ms ease;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button:focus-visible {
+      outline: 3px solid #60a5fa;
+      outline-offset: 1px;
+    }
+
+    .btn-audio {
+      height: 48px;
+      padding: 0 12px;
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .btn-audio:hover {
+      background: #243656;
+    }
+
+    /* 2. Critical / Active Alert Banner (62px when visible) */
+    .alert-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 5px 10px;
+      background: var(--red-bg);
+      border-bottom: 2px solid #fca5a5;
+      min-height: 62px;
+    }
+
+    .alert-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .alert-title {
+      font-size: 16px;
+      font-weight: 900;
+      color: #ffffff;
+      letter-spacing: 0.03em;
+      line-height: 1.15;
+    }
+
+    .alert-detail {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--red-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+
+    .btn-ack {
+      height: 50px;
+      min-width: 178px;
+      padding: 0 18px;
+      background: #ffffff;
+      color: #b91c1c;
+      border: 2px solid #ffffff;
+      font-size: 17px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+
+    .btn-ack:hover {
+      background: #fee2e2;
+    }
+
+    /* 3. Main Content Grid (flexes to remaining height, zero scroll) */
+    .main {
+      display: grid;
+      grid-template-columns: 518px 1fr;
+      gap: 8px;
+      padding: 6px 8px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .sensor-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      gap: 6px;
+      min-height: 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .card.card-danger {
+      background: #3b0d14;
+      border-color: var(--red-bg);
+    }
+
+    .card.card-warn {
+      background: #361d09;
+      border-color: #ea580c;
+    }
+
+    .card-label {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .card-value {
+      font-family: "DejaVu Sans Mono", ui-monospace, monospace;
+      font-size: 28px;
+      font-weight: 900;
+      line-height: 1.08;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-value.md {
+      font-size: 21px;
+    }
+
+    .card-sub {
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn-calibrate {
+      width: 100%;
+      height: 48px;
+      padding: 0 6px;
+      background: var(--surface-alt);
+      color: #ffffff;
+      border-color: #3b82f6;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .btn-calibrate:hover {
+      background: #1e3a8a;
+    }
+
+    .val-ok {
+      color: #4ade80;
+    }
+
+    .val-warn {
+      color: #fb923c;
+    }
+
+    .val-crit {
+      color: #f87171;
+    }
+
+    /* Compact Live Events Column */
+    .events-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .events-header {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+
+    .events-list {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .event-row {
+      padding: 5px 9px;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      flex-shrink: 0;
+    }
+
+    .event-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "DejaVu Sans Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .sev-critical { color: #f87171; }
+    .sev-warning { color: #fb923c; }
+    .sev-info { color: #60a5fa; }
+
+    .event-msg {
+      font-size: 12px;
+      font-weight: 600;
+      color: #e2e8f0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .events-empty {
+      padding: 16px 10px;
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* 4. Bottom Quick Controls Bar (56px, all buttons 48px) */
+    .bottom-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 8px;
+      background: #0f172a;
+      border-top: 1px solid var(--border);
+      min-height: 56px;
+    }
+
+    .profile-group,
+    .toggle-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-profile {
+      height: 48px;
+      padding: 0 14px;
+      background: var(--surface);
+      color: #cbd5e1;
+      font-size: 14px;
+    }
+
+    .btn-profile.active {
+      background: var(--accent);
+      border-color: #60a5fa;
+      color: #ffffff;
+    }
+
+    .btn-toggle {
+      height: 48px;
+      padding: 0 13px;
+      background: var(--surface);
+      color: #e2e8f0;
+      font-size: 13px;
+    }
+
+    .btn-toggle.on {
+      background: #b45309;
+      border-color: #f59e0b;
+      color: #ffffff;
+    }
+
+    .btn-toggle.privacy-snap {
+      background: #1d4ed8;
+      border-color: #60a5fa;
+      color: #ffffff;
+    }
+
+    /* Brief toast inside top bar (non-blocking) */
+    .toast-inline {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fde047;
+      max-width: 170px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 1. Top Status Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span id="netBadge" class="status-tag tag-offline">OFFLINE RESILIENT (0 în coadă)</span>
+        <span id="storageBadge" class="status-tag tag-storage-sd">SD LOCAL</span>
+        <span id="warmupBadge" class="status-tag tag-warmup hidden">MQ WARMING UP</span>
+      </div>
+      <div class="topbar-right">
+        <span id="inlineToast" class="toast-inline hidden" role="status"></span>
+        <span id="hbBadge" class="status-tag tag-hb">NOD: --s</span>
+        <button id="btnTestAudio" type="button" class="btn-audio">Test Audio</button>
+      </div>
+    </header>
+
+    <!-- 2. Alert Banner (visible only during active alarm) -->
+    <section id="alertBanner" class="alert-banner hidden" role="alert">
+      <div class="alert-info">
+        <div id="alertTitle" class="alert-title">ALARMĂ ACTIVĂ</div>
+        <div id="alertDetail" class="alert-detail">Verificați imediat senzorii.</div>
+      </div>
+      <button id="btnAck" type="button" class="btn-ack">ACKNOWLEDGE</button>
+    </section>
+
+    <!-- 3. Main 800x480 Workspace -->
+    <main class="main">
+      <section class="sensor-grid" aria-label="Senzori live">
+        <!-- Card 1: MQ-2 -->
+        <article id="cardMq" class="card">
+          <div class="card-label">
+            <span>MQ-2 Gaz</span>
+            <span id="mqThresh">Prag: 380</span>
+          </div>
+          <div id="mqValue" class="card-value">0</div>
+          <button id="btnCalibrate" type="button" class="btn-calibrate">Calibrate MQ (+150)</button>
+        </article>
+
+        <!-- Card 2: DHT11 -->
+        <article class="card">
+          <div class="card-label"><span>DHT11 Temp</span><span>°C</span></div>
+          <div id="dhtValue" class="card-value">--.-°C</div>
+          <div id="dhtSub" class="card-sub">Așteptare citire</div>
+        </article>
+
+        <!-- Card 3: PIR -->
+        <article id="cardPir" class="card">
+          <div class="card-label"><span>PIR Mișcare</span><span id="pirInact">00:00</span></div>
+          <div id="pirValue" class="card-value md">LINIȘTE</div>
+          <div id="pirSub" class="card-sub">Inactivitate: 0s</div>
+        </article>
+
+        <!-- Card 4: RFID -->
+        <article class="card">
+          <div class="card-label"><span>RFID</span><span>CareLedger</span></div>
+          <div id="rfidRole" class="card-value md">FĂRĂ SCAN</div>
+          <div id="rfidUid" class="card-sub">UID: --</div>
+        </article>
+
+        <!-- Card 5: Releu -->
+        <article id="cardRelay" class="card">
+          <div class="card-label"><span>Releu 1 Ch</span><span>D6</span></div>
+          <div id="relayValue" class="card-value val-ok">OFF</div>
+          <div id="relaySub" class="card-sub">Sursă: AUTO</div>
+        </article>
+
+        <!-- Card 6: Vision ROI -->
+        <article id="cardVision" class="card">
+          <div class="card-label"><span>Vision ROI</span><span id="visionConf">0%</span></div>
+          <div id="visionValue" class="card-value md">LIBER</div>
+          <div id="visionSub" class="card-sub">Mișcare ROI: NU</div>
+        </article>
+      </section>
+
+      <!-- Compact Live Events -->
+      <aside class="events-panel" aria-label="Evenimente live SQLite">
+        <div class="events-header">
+          <span>Evenimente SQLite</span>
+          <span id="wsState">WS: conectare</span>
+        </div>
+        <div id="eventsList" class="events-list">
+          <div class="events-empty">Se încarcă evenimentele...</div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- 4. Bottom Quick Controls -->
+    <footer class="bottom-bar">
+      <div class="profile-group" role="group" aria-label="Selector profil">
+        <button id="profSenior" type="button" class="btn-profile active" data-profile="senior">Senior</button>
+        <button id="profChild" type="button" class="btn-profile" data-profile="child">Copil</button>
+        <button id="profCaregiver" type="button" class="btn-profile" data-profile="caregiver">Îngrijitor</button>
+      </div>
+
+      <div class="toggle-group">
+        <button id="btnDemo" type="button" class="btn-toggle">Demo Mode: OFF</button>
+        <button id="btnPrivacy" type="button" class="btn-toggle">Metadata Only</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var state = {
+        active_profile: 'senior',
+        demo_mode: false,
+        alert_media_policy: 'metadata_only',
+        alarm_active: false,
+        last_motion_client_ms: Date.now(),
+        last_hb_client_ms: null,
+        last_node_sec: null,
+        node_status: 'offline',
+        ws_connected: false
+      };
+
+      var el = {
+        netBadge: document.getElementById('netBadge'),
+        storageBadge: document.getElementById('storageBadge'),
+        warmupBadge: document.getElementById('warmupBadge'),
+        hbBadge: document.getElementById('hbBadge'),
+        inlineToast: document.getElementById('inlineToast'),
+        alertBanner: document.getElementById('alertBanner'),
+        alertTitle: document.getElementById('alertTitle'),
+        alertDetail: document.getElementById('alertDetail'),
+        cardMq: document.getElementById('cardMq'),
+        mqThresh: document.getElementById('mqThresh'),
+        mqValue: document.getElementById('mqValue'),
+        dhtValue: document.getElementById('dhtValue'),
+        dhtSub: document.getElementById('dhtSub'),
+        cardPir: document.getElementById('cardPir'),
+        pirInact: document.getElementById('pirInact'),
+        pirValue: document.getElementById('pirValue'),
+        pirSub: document.getElementById('pirSub'),
+        rfidRole: document.getElementById('rfidRole'),
+        rfidUid: document.getElementById('rfidUid'),
+        cardRelay: document.getElementById('cardRelay'),
+        relayValue: document.getElementById('relayValue'),
+        relaySub: document.getElementById('relaySub'),
+        cardVision: document.getElementById('cardVision'),
+        visionConf: document.getElementById('visionConf'),
+        visionValue: document.getElementById('visionValue'),
+        visionSub: document.getElementById('visionSub'),
+        eventsList: document.getElementById('eventsList'),
+        wsState: document.getElementById('wsState'),
+        btnAck: document.getElementById('btnAck'),
+        btnTestAudio: document.getElementById('btnTestAudio'),
+        btnCalibrate: document.getElementById('btnCalibrate'),
+        btnDemo: document.getElementById('btnDemo'),
+        btnPrivacy: document.getElementById('btnPrivacy'),
+        profButtons: document.querySelectorAll('[data-profile]')
+      };
+
+      var toastTimer = null;
+      function showToast(msg) {
+        el.inlineToast.textContent = msg;
+        el.inlineToast.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.inlineToast.classList.add('hidden');
+        }, 2600);
+      }
+
+      /* =====================================================================
+       * Web Audio API — Sirenă / Beep (pornește automat pe alertă, stop pe ACK)
+       * =================================================================== */
+      var audioCtx = null;
+      var sirenInterval = null;
+      var sirenHigh = true;
+
+      function ensureAudio() {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) {
+          audioCtx = new Ctx();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(function () {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, durationSec, gainLevel, waveType) {
+        var ctx = ensureAudio();
+        if (!ctx) return;
+        var now = ctx.currentTime;
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = waveType || 'square';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(gainLevel || 0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + durationSec + 0.02);
+      }
+
+      function startSiren() {
+        if (sirenInterval) return;
+        sirenHigh = true;
+        playTone(920, 0.28, 0.14, 'sawtooth');
+        sirenInterval = setInterval(function () {
+          sirenHigh = !sirenHigh;
+          playTone(sirenHigh ? 920 : 660, 0.28, 0.14, 'sawtooth');
+        }, 420);
+      }
+
+      function stopSiren() {
+        if (sirenInterval) {
+          clearInterval(sirenInterval);
+          sirenInterval = null;
+        }
+      }
+
+      function playTestAudio() {
+        playTone(740, 0.14, 0.12, 'triangle');
+        setTimeout(function () {
+          playTone(988, 0.18, 0.12, 'triangle');
+        }, 160);
+        showToast('Audio OK');
+      }
+
+      /* =====================================================================
+       * Formatters & Safe DOM Rendering (zero innerHTML pe date externe)
+       * =================================================================== */
+      function formatDuration(sec) {
+        var s = Math.max(0, Math.floor(sec));
+        var m = Math.floor(s / 60);
+        var r = s % 60;
+        return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+      }
+
+      function formatRoleLabel(role) {
+        if (role === 'parent') return 'PĂRINTE';
+        if (role === 'caregiver') return 'ÎNGRIJITOR';
+        if (role === 'senior') return 'SENIOR';
+        if (role === 'unknown') return 'NECUNOSCUT';
+        return 'FĂRĂ SCAN';
+      }
+
+      function formatEventTime(iso) {
+        if (!iso || typeof iso !== 'string') return '--:--:--';
+        var tIdx = iso.indexOf('T');
+        if (tIdx !== -1 && iso.length >= tIdx + 9) {
+          return iso.slice(tIdx + 1, tIdx + 9);
+        }
+        return iso.slice(0, 8);
+      }
+
+      function renderEvents(events) {
+        while (el.eventsList.firstChild) {
+          el.eventsList.removeChild(el.eventsList.firstChild);
+        }
+        if (!Array.isArray(events) || events.length === 0) {
+          var empty = document.createElement('div');
+          empty.className = 'events-empty';
+          empty.textContent = 'Niciun eveniment înregistrat.';
+          el.eventsList.appendChild(empty);
+          return;
+        }
+        var maxRows = state.alarm_active ? 5 : 7;
+        var visible = events.slice(0, maxRows);
+        for (var i = 0; i < visible.length; i++) {
+          var ev = visible[i];
+          var row = document.createElement('div');
+          row.className = 'event-row';
+
+          var meta = document.createElement('div');
+          meta.className = 'event-meta';
+
+          var sevSpan = document.createElement('span');
+          var sev = (ev.severity || 'info').toLowerCase();
+          sevSpan.className = sev === 'critical' ? 'sev-critical' : sev === 'warning' ? 'sev-warning' : 'sev-info';
+          sevSpan.textContent = '[' + sev.toUpperCase() + '] ' + (ev.rule || '');
+
+          var timeSpan = document.createElement('span');
+          timeSpan.style.color = '#94a3b8';
+          timeSpan.textContent = formatEventTime(ev.timestamp);
+
+          meta.appendChild(sevSpan);
+          meta.appendChild(timeSpan);
+
+          var msg = document.createElement('div');
+          msg.className = 'event-msg';
+          msg.textContent = ev.message || '';
+
+          row.appendChild(meta);
+          row.appendChild(msg);
+          el.eventsList.appendChild(row);
+        }
+      }
+
+      function applySnapshot(data) {
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'pong') return;
+
+        // 1. Network & Outbox Status Badge
+        var net = (data.system && data.system.network) || {};
+        var outbox = data.outbox || {};
+        var pending = Number(outbox.pending_count || 0);
+        if (net.uplink_online) {
+          el.netBadge.textContent = 'ONLINE (EDGE + ALERTS)';
+          el.netBadge.className = 'status-tag tag-online';
+        } else {
+          el.netBadge.textContent = 'OFFLINE RESILIENT (' + pending + ' în coadă)';
+          el.netBadge.className = 'status-tag tag-offline';
+        }
+
+        // 2. Storage Mode (SSD vs SD LOCAL)
+        var storageMode =
+          data.storage_mode ||
+          (data.system && data.system.storage && data.system.storage.storage_mode) ||
+          'sd_fallback';
+        if (storageMode === 'ssd') {
+          el.storageBadge.textContent = 'SSD';
+          el.storageBadge.className = 'status-tag tag-storage-ssd';
+        } else {
+          el.storageBadge.textContent = 'SD LOCAL';
+          el.storageBadge.className = 'status-tag tag-storage-sd';
+        }
+
+        // 3. Sensors
+        var sensors = data.sensors || {};
+        var gasRaw = Number(sensors.gas_raw || 0);
+        var gasThreshold = Number(data.gas_threshold || 380);
+        var warmingUp = Boolean(sensors.mq_warming_up);
+
+        el.warmupBadge.classList.toggle('hidden', !warmingUp);
+        el.mqValue.textContent = String(gasRaw);
+        el.mqThresh.textContent = 'Prag: ' + gasThreshold;
+        var gasDanger = !warmingUp && gasRaw >= gasThreshold;
+        el.cardMq.classList.toggle('card-danger', gasDanger);
+        el.mqValue.className = 'card-value ' + (gasDanger ? 'val-crit' : warmingUp ? 'val-warn' : '');
+
+        if (typeof sensors.temp_c === 'number') {
+          el.dhtValue.textContent = sensors.temp_c.toFixed(1) + '°C';
+          el.dhtSub.textContent = 'Senzor DHT11 activ';
+        } else {
+          el.dhtValue.textContent = '--.-°C';
+          el.dhtSub.textContent = 'Fără citire DHT11';
+        }
+
+        var pirActive = Boolean(sensors.pir);
+        if (pirActive) {
+          state.last_motion_client_ms = Date.now();
+        }
+        el.pirValue.textContent = pirActive ? 'MIȘCARE' : 'LINIȘTE';
+        el.pirValue.className = 'card-value md ' + (pirActive ? 'val-warn' : 'val-ok');
+        el.cardPir.classList.toggle('card-warn', pirActive);
+
+        el.rfidRole.textContent = formatRoleLabel(sensors.rfid_role);
+        el.rfidUid.textContent = 'UID: ' + (sensors.rfid_uid || '--');
+
+        // 4. Relay
+        var relay = data.relay || {};
+        var relayOn = Boolean(relay.active);
+        el.relayValue.textContent = relayOn ? 'ON' : 'OFF';
+        el.relayValue.className = 'card-value ' + (relayOn ? 'val-crit' : 'val-ok');
+        el.cardRelay.classList.toggle('card-danger', relayOn);
+        el.relaySub.textContent = 'Sursă: ' + String(relay.source || 'auto').toUpperCase();
+
+        // 5. Vision ROI
+        var vision = sensors.vision || {};
+        var person = Boolean(vision.person_present);
+        var motion = Boolean(vision.motion_in_roi);
+        if (person || motion) {
+          state.last_motion_client_ms = Date.now();
+        }
+        var confPct = Math.round(Number(vision.confidence || 0) * 100);
+        el.visionConf.textContent = confPct + '%';
+        el.visionValue.textContent = person ? 'PREZENT' : 'LIBER';
+        el.visionValue.className = 'card-value md ' + (person && motion ? 'val-warn' : '');
+        el.visionSub.textContent = 'Mișcare ROI: ' + (motion ? 'DA' : 'NU');
+        el.cardVision.classList.toggle('card-warn', person && motion);
+
+        // 6. Node Heartbeat
+        var node = (data.system && data.system.node) || {};
+        state.node_status = node.status || 'offline';
+        state.last_node_sec = typeof node.seconds_since_seen === 'number' ? node.seconds_since_seen : null;
+        state.last_hb_client_ms = Date.now();
+        renderHeartbeat();
+
+        // 7. Alarm Banner + Web Audio Siren
+        var alarm = data.alarm || {};
+        var alarmActive = Boolean(alarm.active);
+        state.alarm_active = alarmActive;
+        el.alertBanner.classList.toggle('hidden', !alarmActive);
+        if (alarmActive) {
+          var rulesList = Array.isArray(alarm.active_rules) ? alarm.active_rules.join(', ') : '';
+          el.alertTitle.textContent =
+            (alarm.level === 'critical' ? 'ALARMĂ CRITICĂ' : 'AVERTISMENT ACTIV') +
+            (relayOn ? ' · RELEU ON' : '');
+          el.alertDetail.textContent = rulesList
+            ? 'Reguli active: ' + rulesList
+            : 'Apasă ACKNOWLEDGE pentru oprire sirenă și releu.';
+          startSiren();
+        } else {
+          stopSiren();
+        }
+
+        // 8. Quick Controls State
+        if (data.active_profile) {
+          state.active_profile = data.active_profile;
+          for (var p = 0; p < el.profButtons.length; p++) {
+            var btn = el.profButtons[p];
+            btn.classList.toggle('active', btn.getAttribute('data-profile') === state.active_profile);
+          }
+        }
+
+        state.demo_mode = Boolean(data.demo_mode);
+        el.btnDemo.textContent = state.demo_mode ? 'Demo Mode: ON' : 'Demo Mode: OFF';
+        el.btnDemo.classList.toggle('on', state.demo_mode);
+
+        state.alert_media_policy = outbox.alert_media_policy || 'metadata_only';
+        var snapPolicy = state.alert_media_policy === 'snapshot_on_critical';
+        el.btnPrivacy.textContent = snapPolicy ? 'Include Snapshot' : 'Metadata Only';
+        el.btnPrivacy.classList.toggle('privacy-snap', snapPolicy);
+
+        // 9. Events List
+        renderEvents(data.events || []);
+      }
+
+      function renderHeartbeat() {
+        if (state.last_node_sec === null || state.last_hb_client_ms === null) {
+          el.hbBadge.textContent = 'NOD: AȘTEPTARE';
+          el.hbBadge.className = 'status-tag tag-hb stale';
+          return;
+        }
+        var extra = (Date.now() - state.last_hb_client_ms) / 1000;
+        var total = Math.floor(state.last_node_sec + extra);
+        if (state.node_status === 'offline') {
+          el.hbBadge.textContent = 'NOD OFFLINE (' + total + 's)';
+          el.hbBadge.className = 'status-tag tag-hb stale';
+        } else {
+          el.hbBadge.textContent = 'HB: ' + total + 's';
+          el.hbBadge.className = 'status-tag tag-hb';
+        }
+      }
+
+      /* Tick 1s pentru secunde heartbeat + cronometru inactivitate */
+      setInterval(function () {
+        renderHeartbeat();
+        var inactSec = Math.floor((Date.now() - state.last_motion_client_ms) / 1000);
+        el.pirInact.textContent = formatDuration(inactSec);
+        el.pirSub.textContent = 'Inactivitate: ' + inactSec + 's';
+      }, 1000);
+
+      /* =====================================================================
+       * API Controls (127.0.0.1)
+       * =================================================================== */
+      function postControl(path, body, okMsg) {
+        return fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : '{}'
+        })
+          .then(function (resp) {
+            return resp.json().catch(function () { return {}; }).then(function (json) {
+              if (!resp.ok) {
+                showToast(json.detail || 'Eroare HTTP ' + resp.status);
+                return null;
+              }
+              if (okMsg) showToast(okMsg);
+              return json;
+            });
+          })
+          .catch(function () {
+            showToast('Hub indisponibil');
+            return null;
+          });
+      }
+
+      el.btnAck.addEventListener('click', function () {
+        stopSiren();
+        postControl('/api/acknowledge', {}, 'Alarmă confirmată');
+      });
+
+      el.btnTestAudio.addEventListener('click', function () {
+        playTestAudio();
+      });
+
+      el.btnCalibrate.addEventListener('click', function () {
+        postControl('/api/calibrate_mq', { force: false }).then(function (res) {
+          if (res && res.ok) {
+            showToast('Prag MQ: ' + res.gas_threshold);
+          }
+        });
+      });
+
+      for (var i = 0; i < el.profButtons.length; i++) {
+        el.profButtons[i].addEventListener('click', function (ev) {
+          var targetProfile = ev.currentTarget.getAttribute('data-profile');
+          postControl('/api/profile', { profile: targetProfile }, 'Profil: ' + targetProfile);
+        });
+      }
+
+      el.btnDemo.addEventListener('click', function () {
+        var nextDemo = !state.demo_mode;
+        postControl('/api/demo_mode', { demo_mode: nextDemo }, nextDemo ? 'Demo ON (15s/12s)' : 'Demo OFF');
+      });
+
+      el.btnPrivacy.addEventListener('click', function () {
+        var nextPolicy =
+          state.alert_media_policy === 'metadata_only' ? 'snapshot_on_critical' : 'metadata_only';
+        postControl(
+          '/api/policy',
+          { alert_media_policy: nextPolicy },
+          nextPolicy === 'metadata_only' ? 'Metadata Only' : 'Include Snapshot'
+        );
+      });
+
+      /* =====================================================================
+       * WebSocket /ws cu auto-reconnect automat la 2s
+       * =================================================================== */
+      var ws = null;
+      var reconnectTimer = null;
+
+      function scheduleReconnect() {
+        if (reconnectTimer) return;
+        reconnectTimer = setTimeout(function () {
+          reconnectTimer = null;
+          connectWs();
+        }, 2000);
+      }
+
+      function connectWs() {
+        var proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        var wsUrl = proto + window.location.host + '/ws';
+        el.wsState.textContent = 'WS: conectare';
+        try {
+          ws = new WebSocket(wsUrl);
+        } catch (e) {
+          el.wsState.textContent = 'WS: retry 2s';
+          scheduleReconnect();
+          return;
+        }
+
+        ws.onopen = function () {
+          state.ws_connected = true;
+          el.wsState.textContent = 'WS: live';
+        };
+
+        ws.onmessage = function (event) {
+          try {
+            var payload = JSON.parse(event.data);
+            applySnapshot(payload);
+          } catch (e) {
+            // Ignoră cadre non-JSON
+          }
+        };
+
+        ws.onerror = function () {
+          try { ws.close(); } catch (e) {}
+        };
+
+        ws.onclose = function () {
+          state.ws_connected = false;
+          el.wsState.textContent = 'WS: retry 2s';
+          scheduleReconnect();
+        };
+      }
+
+      connectWs();
+    })();
+  </script>
+</body>
+</html>
