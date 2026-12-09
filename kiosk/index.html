@@ -591,7 +591,8 @@
         demo_mode: false,
         alert_media_policy: 'metadata_only',
         alarm_active: false,
-        last_motion_client_ms: Date.now(),
+        last_activity_sec: null,
+        last_activity_client_ms: Date.now(),
         last_hb_client_ms: null,
         last_node_sec: null,
         node_status: 'offline',
@@ -840,9 +841,6 @@
         }
 
         var pirActive = Boolean(sensors.pir);
-        if (pirActive) {
-          state.last_motion_client_ms = Date.now();
-        }
         el.pirValue.textContent = pirActive ? 'MIȘCARE' : 'LINIȘTE';
         el.pirValue.className = 'card-value md ' + (pirActive ? 'val-warn' : 'val-ok');
         el.cardPir.classList.toggle('card-warn', pirActive);
@@ -862,15 +860,23 @@
         var vision = sensors.vision || {};
         var person = Boolean(vision.person_present);
         var motion = Boolean(vision.motion_in_roi);
-        if (person || motion) {
-          state.last_motion_client_ms = Date.now();
-        }
         var confPct = Math.round(Number(vision.confidence || 0) * 100);
         el.visionConf.textContent = confPct + '%';
         el.visionValue.textContent = person ? 'PREZENT' : 'LIBER';
         el.visionValue.className = 'card-value md ' + (person && motion ? 'val-warn' : '');
         el.visionSub.textContent = 'Mișcare ROI: ' + (motion ? 'DA' : 'NU');
         el.cardVision.classList.toggle('card-warn', person && motion);
+
+        // 5b. Cronometru inactivitate sincronizat cu serverul (nu se resetează la refresh)
+        if (typeof data.seconds_since_activity === 'number') {
+          state.last_activity_sec = Math.max(0, data.seconds_since_activity);
+          state.last_activity_client_ms = Date.now();
+          renderInactivity();
+        } else if (pirActive || person || motion) {
+          state.last_activity_sec = 0;
+          state.last_activity_client_ms = Date.now();
+          renderInactivity();
+        }
 
         // 6. Node Heartbeat
         var node = (data.system && data.system.node) || {};
@@ -939,12 +945,18 @@
         }
       }
 
+      function renderInactivity() {
+        var base = state.last_activity_sec === null ? 0 : state.last_activity_sec;
+        var extra = (Date.now() - state.last_activity_client_ms) / 1000;
+        var inactSec = Math.max(0, Math.floor(base + extra));
+        el.pirInact.textContent = formatDuration(inactSec);
+        el.pirSub.textContent = 'Inactivitate: ' + inactSec + 's';
+      }
+
       /* Tick 1s pentru secunde heartbeat + cronometru inactivitate */
       setInterval(function () {
         renderHeartbeat();
-        var inactSec = Math.floor((Date.now() - state.last_motion_client_ms) / 1000);
-        el.pirInact.textContent = formatDuration(inactSec);
-        el.pirSub.textContent = 'Inactivitate: ' + inactSec + 's';
+        renderInactivity();
       }, 1000);
 
       /* =====================================================================

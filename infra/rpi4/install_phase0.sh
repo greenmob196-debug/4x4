@@ -118,10 +118,13 @@ install -o root -g root -m 755 "${SCRIPT_DIR}/99-isolate-wlan0" /etc/NetworkMana
 # 5. Configureaza si ridica Wi-Fi AP prin nmcli
 bash "${SCRIPT_DIR}/setup_ap_nmcli.sh"
 
-# 6. Unitati systemd
+# 6. Unitati systemd (edge-serial-bridge.service este instalat dar dezactivat implicit - Plan B USB)
 install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/wlan0-powersave.service" /etc/systemd/system/wlan0-powersave.service
 install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/edge-core.service" /etc/systemd/system/edge-core.service
 install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/edge-vision.service" /etc/systemd/system/edge-vision.service
+if [[ -f "${SCRIPT_DIR}/systemd/edge-serial-bridge.service" ]]; then
+  install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/edge-serial-bridge.service" /etc/systemd/system/edge-serial-bridge.service
+fi
 
 systemctl daemon-reload
 systemctl enable --now wlan0-powersave.service
@@ -135,3 +138,6 @@ configure_wayland_kiosk_autostart "${USER_HOME}" "${INSTALL_DIR}/start_kiosk.sh"
 
 echo "OK: EdgeGuard instalat complet. Verifica secretele din ${ENV_FILE}, apoi ruleaza:"
 echo "  sudo systemctl restart edge-core.service edge-vision.service"
+echo "Pentru Plan B (USB Serial Bridge, dezactivat implicit):"
+echo "  sudo systemctl enable --now edge-serial-bridge.service"
+

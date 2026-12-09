@@ -82,7 +82,7 @@ export function Phase5Workspace() {
           owner: 'pi:pi',
           language: 'env',
           summary:
-            'Citește linii JSON de pe /dev/ttyACM0 (115200 baud) cu reconectare automată USB, trimite POST http://127.0.0.1:8000/api/telemetry cu X-API-Key din .env și întoarce RELAY:1\\n sau RELAY:0\\n.',
+            'Citește linii JSON de pe /dev/ttyACM0 (115200 baud, env EDGE_SERIAL_PORT/EDGE_SERIAL_BAUD/EDGE_TELEMETRY_URL) cu reconectare automată USB, trimite POST /api/telemetry cu X-API-Key și întoarce RELAY:1\\n sau RELAY:0\\n. Activabil ca serviciu la boot: sudo systemctl enable --now edge-serial-bridge.service.',
           content: SERIAL_BRIDGE_PY_RAW,
         }}
       />
@@ -98,7 +98,7 @@ export function Phase5Workspace() {
           owner: 'pi:pi',
           language: 'bash',
           summary:
-            'Rulează cu sudo ./verify_demo.sh înainte de demonstrație pentru validare automată alimentare, stocare, NTP, /health 200, /api/acknowledge 403 pe eth0 și izolare nftables.',
+            'Rulează cu sudo ./verify_demo.sh înainte de demonstrație pentru validare automată alimentare, stocare, NTP, /health 200, /api/acknowledge 403 pe eth0 (cu fallback automat usb0) și izolare nftables.',
           content: VERIFY_DEMO_SH_RAW,
         }}
       />

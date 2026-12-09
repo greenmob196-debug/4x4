@@ -19,10 +19,11 @@ jobs:
           cache: "pip"
           cache-dependency-path: |
             requirements.txt
+            requirements-vision.txt
             requirements-dev.txt
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt -r requirements-dev.txt
+        run: pip install -r requirements.txt -r requirements-vision.txt -r requirements-dev.txt
 
       - name: Run pytest suite
         run: pytest -v

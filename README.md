@@ -69,12 +69,12 @@ flowchart LR
 | [`contracts/api_contract.json`](contracts/api_contract.json) | Contract JSON Schema (Draft 2020-12) pentru `/api/telemetry`, `/api/vision` și WebSocket `/ws`. |
 | [`contracts/mega_pinout.json`](contracts/mega_pinout.json) | Harta verificată de pini Arduino Mega 2560 + OSOYOO MEGA-IoT Shield (zero conflicte de magistrală). |
 | [`infra/rpi4/install_phase0.sh`](infra/rpi4/install_phase0.sh) | Instalator complet idempotent pe RPi 4: validează `AP_PASS`, apelează deploy-ul aplicației, configurează AP izolat, systemd și autostart kiosk Wayland (`labwc` + fallback `wayfire.ini`). |
-| [`infra/rpi4/deploy_app.sh`](infra/rpi4/deploy_app.sh) | Script de deploy idempotent: instalează pachetele apt necesare, creează `/opt/edge_guard/venv --system-site-packages`, instalează `requirements*.txt` și copiază aplicația + `kiosk/`. |
+| [`infra/rpi4/deploy_app.sh`](infra/rpi4/deploy_app.sh) | Script de deploy idempotent: instalează pachetele apt necesare, creează `/opt/edge_guard/venv --system-site-packages`, instalează `requirements*.txt` și copiază aplicația, `verify_demo.sh`, `sim_node.py` + `kiosk/`. |
 | [`infra/rpi4/setup_ap_nmcli.sh`](infra/rpi4/setup_ap_nmcli.sh) & [`infra/rpi4/99-isolate-wlan0`](infra/rpi4/99-isolate-wlan0) | Configurare Access Point WPA2-AES (`192.168.4.1/24`, fără parolă implicită) și dispatcher NetworkManager pentru `ip_forward=0` + `nftables FORWARD DROP` pe `wlan0`. |
-| [`infra/rpi4/start_kiosk.sh`](infra/rpi4/start_kiosk.sh) | Wrapper Chromium `--kiosk` nativ pe Wayland cu așteptare `/health`, curățare `Singleton*` și configurare audio PipeWire (`wpctl`). |
-| [`infra/rpi4/systemd/edge-core.service`](infra/rpi4/systemd/edge-core.service), [`edge-vision.service`](infra/rpi4/systemd/edge-vision.service), [`wlan0-powersave.service`](infra/rpi4/systemd/wlan0-powersave.service) | Unități systemd least-privilege (rulează `hub.py` folosind `EDGE_HOST`/`EDGE_PORT` din `.env`, `vision.py` și dezactivează power-save pe `wlan0`). |
+| [`infra/rpi4/start_kiosk.sh`](infra/rpi4/start_kiosk.sh) & [`infra/rpi4/fstab_ssd.example`](infra/rpi4/fstab_ssd.example) | Wrapper Chromium `--kiosk` nativ pe Wayland cu așteptare `/health`, curățare `Singleton*` și configurare audio PipeWire (`wpctl`), plus exemplu opțional `/etc/fstab` pentru Micro SSD (`/mnt/ssd`). |
+| [`infra/rpi4/systemd/edge-core.service`](infra/rpi4/systemd/edge-core.service), [`edge-vision.service`](infra/rpi4/systemd/edge-vision.service), [`edge-serial-bridge.service`](infra/rpi4/systemd/edge-serial-bridge.service), [`wlan0-powersave.service`](infra/rpi4/systemd/wlan0-powersave.service) | Unități systemd least-privilege (`hub.py` cu `EDGE_HOST`/`EDGE_PORT`, `vision.py`, Plan B USB `serial_bridge.py` dezactivat implicit și `wlan0-powersave.service`). |
 | [`.env.example`](.env.example), [`requirements.txt`](requirements.txt), [`requirements-vision.txt`](requirements-vision.txt), [`requirements-dev.txt`](requirements-dev.txt) | Template variabile de mediu și liste fixate de dependențe Python 3.11 (hub, vision, teste). |
-| [`tests/`](tests/conftest.py) & [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Suită `pytest` fără hardware ([`test_access.py`](tests/test_access.py), [`test_validation.py`](tests/test_validation.py), [`test_rule_engine.py`](tests/test_rule_engine.py), [`test_security.py`](tests/test_security.py)) și pipeline CI GitHub Actions (Python 3.11 + Node 20). |
+| [`tests/`](tests/conftest.py) & [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Suită `pytest` fără hardware ([`test_access.py`](tests/test_access.py), [`test_validation.py`](tests/test_validation.py), [`test_rule_engine.py`](tests/test_rule_engine.py), [`test_security.py`](tests/test_security.py), [`test_workers_and_state.py`](tests/test_workers_and_state.py), [`test_serial_and_vision.py`](tests/test_serial_and_vision.py)) și pipeline CI GitHub Actions (Python 3.11 + Node 20). |
 | [`index.html`](index.html), [`src/App.tsx`](src/App.tsx), [`src/infraGenerator.ts`](src/infraGenerator.ts) | Consola web React/Vite de configurare Faza 0–5, preview kiosk 1:1 și generator de artefacte exportabile (separată de [`kiosk/index.html`](kiosk/index.html)). |
 
 ---
@@ -141,10 +141,10 @@ Scriptul este idempotent și execută automat:
 2. Rulează [`infra/rpi4/deploy_app.sh`](infra/rpi4/deploy_app.sh):
    - instalează prin `apt` doar pachetele lipsă (`python3-venv`, `python3-picamera2`, `chromium`);
    - creează `/opt/edge_guard/venv` cu `--system-site-packages` (necesar pentru `python3-picamera2` din apt) și instalează [`requirements.txt`](requirements.txt) + [`requirements-vision.txt`](requirements-vision.txt);
-   - copiază `hub.py`, pachetul `edgeguard/`, `vision.py`, `serial_bridge.py`, `profiles.json` și `kiosk/` în `/opt/edge_guard` (owner `pi:pi`, fără a suprascrie `.env`);
+   - copiază `hub.py`, pachetul `edgeguard/`, `vision.py`, `serial_bridge.py`, `verify_demo.sh`, `sim_node.py`, `profiles.json` și `kiosk/` în `/opt/edge_guard` (owner `pi:pi`, fără a suprascrie `.env`);
    - creează `/var/lib/edge_guard` (fallback SQLite, `runtime_state.json`, snapshot-uri) cu owner `pi:pi`.
 3. Instalează [`infra/rpi4/99-isolate-wlan0`](infra/rpi4/99-isolate-wlan0) (`ip_forward=0` + `nftables FORWARD DROP` pe `wlan0`) și ridică AP-ul izolat (`192.168.4.1/24`).
-4. Instalează și activează unitățile systemd (`wlan0-powersave.service`, `edge-core.service`, `edge-vision.service`).
+4. Instalează și activează unitățile systemd (`wlan0-powersave.service`, `edge-core.service`, `edge-vision.service`) și instalează unitatea opțională `edge-serial-bridge.service` (dezactivată implicit).
 5. Instalează `/opt/edge_guard/start_kiosk.sh` și configurează autostart-ul Wayland în `~/.config/labwc/autostart` (plus fallback în `~/.config/wayfire.ini`).
 
 > Pentru actualizarea ulterioară doar a codului aplicației (fără reconfigurarea AP-ului):
@@ -153,7 +153,19 @@ Scriptul este idempotent și execută automat:
 > sudo systemctl restart edge-core.service edge-vision.service
 > ```
 
-### 3. Pornire servicii
+### 3. Opțional: montare Micro SSD ext4 în `/mnt/ssd` (`/etc/fstab`)
+
+Dacă folosești un Micro SSD USB pentru stocarea bazei SQLite și a snapshot-urilor (altfel hub-ul face fallback automat pe `/var/lib/edge_guard`), vezi [`infra/rpi4/fstab_ssd.example`](infra/rpi4/fstab_ssd.example):
+
+```bash
+sudo blkid /dev/sda1
+sudo mkdir -p /mnt/ssd && sudo chown pi:pi /mnt/ssd
+# Adaugă în /etc/fstab (înlocuind <UUID_PARTITIE_SSD>):
+# UUID=<UUID_PARTITIE_SSD>  /mnt/ssd  ext4  defaults,noatime,nofail,x-systemd.device-timeout=5  0  2
+sudo mount -a && mountpoint /mnt/ssd && sudo chown -R pi:pi /mnt/ssd
+```
+
+### 4. Pornire servicii
 
 ```bash
 sudo systemctl restart edge-core.service edge-vision.service
@@ -228,7 +240,7 @@ Scriptul verifică automat următoarele 6 criterii (și iese cu cod nenul dacă 
 2. stocare writable (`/mnt/ssd` sau fallback `/var/lib/edge_guard`);
 3. ceas sincronizat NTP prin `timedatectl`;
 4. `GET http://127.0.0.1:8000/health` returnează `HTTP 200`;
-5. `POST http://<IP_ETH0>:8000/api/acknowledge` returnează `HTTP 403` (rutele de control sunt blocate din rețea);
+5. `POST http://<IP_ETH0_OR_USB0>:8000/api/acknowledge` returnează `HTTP 403` (rutele de control sunt blocate din rețea; detectează automat `eth0`, cu fallback pe `usb0` pentru tethering telefon, sau override `ETH_IFACE=...` / `ETH0_IP=...`);
 6. `sysctl -n net.ipv4.ip_forward == 0` și regula `nftables` `FORWARD DROP` pentru `wlan0` este activă.
 
 ---
@@ -239,10 +251,22 @@ Dacă rețeaua Wi-Fi locală nu poate fi folosită în timpul unei demonstrații
 
 1. În [`node_mega/node_mega.ino`](node_mega/node_mega.ino), activează `#define USE_SERIAL_FALLBACK true` și reîncarcă firmware-ul pe Mega 2560.
 2. Conectează Arduino Mega la un port USB al Raspberry Pi 4 (`/dev/ttyACM0`).
-3. Pornește puntea serială (citește linii JSON la 115200 baud cu reconectare automată la scoaterea/reintroducerea cablului, face `POST http://127.0.0.1:8000/api/telemetry` cu `X-API-Key` din `.env` și trimite înapoi `RELAY:1\n` sau `RELAY:0\n`):
+3. Activează serviciul systemd dedicat [`edge-serial-bridge.service`](infra/rpi4/systemd/edge-serial-bridge.service) (instalat dar dezactivat implicit, astfel încât supraviețuiește reboot-ului pe Plan B):
+
+```bash
+sudo systemctl enable --now edge-serial-bridge.service
+sudo systemctl status edge-serial-bridge.service --no-pager
+```
+
+Pentru oprire / revenire la Wi-Fi AP:
+```bash
+sudo systemctl disable --now edge-serial-bridge.service
+```
+
+Alternativ, poți porni puntea manual în foreground (citește linii JSON la 115200 baud cu reconectare automată USB, face `POST http://127.0.0.1:8000/api/telemetry` cu `X-API-Key` din `.env` și trimite înapoi `RELAY:1\n` sau `RELAY:0\n`):
 
 ```bash
 /opt/edge_guard/venv/bin/python /opt/edge_guard/serial_bridge.py
 ```
 
-Parametri opționali prin variabile de mediu: `EDGE_SERIAL_PORT` (implicit `/dev/ttyACM0`), `EDGE_SERIAL_BAUD` (implicit `115200`), `EDGE_TELEMETRY_URL` (implicit `http://127.0.0.1:8000/api/telemetry`).
+Parametri opționali prin variabile de mediu (în `/opt/edge_guard/.env` sau shell; se acceptă și aliasurile legacy `SERIAL_PORT`, `SERIAL_BAUD`, `HUB_TELEMETRY_URL`): `EDGE_SERIAL_PORT` (implicit `/dev/ttyACM0`), `EDGE_SERIAL_BAUD` (implicit `115200`), `EDGE_TELEMETRY_URL` (implicit `http://127.0.0.1:8000/api/telemetry`).

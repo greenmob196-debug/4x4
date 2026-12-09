@@ -715,9 +715,11 @@ class EdgeGuardHub:
         wlan0_isolated = await asyncio.to_thread(check_wlan0_isolated)
         ap_clients_count = self.get_active_ap_clients_count()
 
+        now_mono = time.monotonic()
         seconds_since_seen: float | None = None
         if self.last_node_seen_mono is not None:
-            seconds_since_seen = round(max(0.0, time.monotonic() - self.last_node_seen_mono), 1)
+            seconds_since_seen = round(max(0.0, now_mono - self.last_node_seen_mono), 1)
+        seconds_since_activity = round(max(0.0, now_mono - self.last_activity_mono), 1)
 
         return {
             "type": msg_type,
@@ -726,6 +728,7 @@ class EdgeGuardHub:
             "demo_mode": self.demo_mode,
             "storage_mode": self.store.storage_mode,
             "gas_threshold": self.current_gas_threshold(),
+            "seconds_since_activity": seconds_since_activity,
             "sensors": self.sensors,
             "relay": {
                 "active": self.relay_active,

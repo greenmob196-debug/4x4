@@ -13,6 +13,7 @@
 set -uo pipefail
 
 HUB_PORT="${HUB_PORT:-8000}"
+ETH_IFACE_EXPLICIT="${ETH_IFACE:-}"
 ETH_IFACE="${ETH_IFACE:-eth0}"
 WLAN_IFACE="${WLAN_IFACE:-wlan0}"
 SSD_DIR="${SSD_DIR:-/mnt/ssd}"
@@ -145,21 +146,30 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 5. Verificare HTTP 403 pe POST http://<IP_ETH0>:8000/api/acknowledge
+# 5. Verificare HTTP 403 pe POST http://<IP_ETH0_OR_USB0>:8000/api/acknowledge
 # ------------------------------------------------------------------------------
 ETH0_IP="${ETH0_IP_OVERRIDE}"
+ACTIVE_UPLINK_IFACE="${ETH_IFACE}"
 if [[ -z "${ETH0_IP}" ]] && command -v ip >/dev/null 2>&1; then
   ETH0_IP="$(ip -4 -o addr show dev "${ETH_IFACE}" scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
+  if [[ -z "${ETH0_IP}" && -z "${ETH_IFACE_EXPLICIT}" ]]; then
+    USB0_IP="$(ip -4 -o addr show dev usb0 scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
+    if [[ -n "${USB0_IP}" ]]; then
+      ETH0_IP="${USB0_IP}"
+      ACTIVE_UPLINK_IFACE="usb0"
+      info "eth0 nu are IPv4; fallback automat pe interfata de tethering usb0 (${ETH0_IP})."
+    fi
+  fi
 fi
 
 if [[ -z "${ETH0_IP}" ]]; then
-  fail "Interfata ${ETH_IFACE} nu are adresa IPv4 atribuita (nu pot testa POST http://<IP_ETH0>:${HUB_PORT}/api/acknowledge; poti suprascrie cu ETH0_IP=...)"
+  fail "Interfata ${ETH_IFACE} (si fallback usb0) nu are adresa IPv4 atribuita (nu pot testa POST http://<IP>:${HUB_PORT}/api/acknowledge; poti suprascrie cu ETH_IFACE=... sau ETH0_IP=...)"
 elif command -v curl >/dev/null 2>&1; then
   ACK_CODE="$(curl -sS -o /dev/null --connect-timeout 2 --max-time 3 -w '%{http_code}' -X POST "http://${ETH0_IP}:${HUB_PORT}/api/acknowledge" 2>/dev/null || echo '000')"
   if [[ "${ACK_CODE}" == "403" ]]; then
-    pass "POST http://${ETH0_IP}:${HUB_PORT}/api/acknowledge -> HTTP 403 (middleware loopback activ)"
+    pass "POST http://${ETH0_IP}:${HUB_PORT}/api/acknowledge (${ACTIVE_UPLINK_IFACE}) -> HTTP 403 (middleware loopback activ)"
   else
-    fail "POST http://${ETH0_IP}:${HUB_PORT}/api/acknowledge -> HTTP ${ACK_CODE} (asteptat 403 — risc de securitate pe ${ETH_IFACE}!)"
+    fail "POST http://${ETH0_IP}:${HUB_PORT}/api/acknowledge (${ACTIVE_UPLINK_IFACE}) -> HTTP ${ACK_CODE} (asteptat 403 — risc de securitate pe ${ACTIVE_UPLINK_IFACE}!)"
   fi
 fi
 

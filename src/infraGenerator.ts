@@ -253,6 +253,11 @@ EDGE_INDEX_HTML=${dir}/kiosk/index.html
 # Selector opțional sink audio PipeWire/wpctl (ID numeric sau substring ex. HDMI, USB, bcm2835)
 EDGE_AUDIO_SINK=${cfg.audioSinkMatch}
 EDGE_AUDIO_VOLUME=${cfg.audioVolume}
+
+# Plan B opțional USB Serial Bridge (edge-serial-bridge.service, dezactivat implicit)
+EDGE_SERIAL_PORT=/dev/ttyACM0
+EDGE_SERIAL_BAUD=115200
+EDGE_TELEMETRY_URL=http://127.0.0.1:${cfg.corePort}/api/telemetry
 `;
 }
 
@@ -464,6 +469,44 @@ WantedBy=multi-user.target
 `;
 }
 
+export function generateSerialBridgeUnit(cfg: Phase0Config): string {
+  const dir = stripTrailingSlash(cfg.installDir);
+  return `[Unit]
+Description=EdgeGuard Plan B USB Serial Bridge (Arduino Mega -> Local Hub)
+After=network-online.target edge-core.service
+Wants=edge-core.service
+
+[Service]
+Type=simple
+User=${cfg.linuxUser}
+Group=${cfg.linuxUser}
+SupplementaryGroups=dialout
+WorkingDirectory=${dir}
+EnvironmentFile=${dir}/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=${dir}/venv/bin/python ${dir}/serial_bridge.py
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
+`;
+}
+
+export function generateFstabSsdExample(cfg: Phase0Config): string {
+  return `# EdgeGuard Faza 0 (Opțional) — Exemplu intrare /etc/fstab pentru Micro SSD (/mnt/ssd)
+# 1. Află UUID-ul partiției ext4: sudo blkid /dev/sda1
+# 2. Creează directorul: sudo mkdir -p /mnt/ssd && sudo chown ${cfg.linuxUser}:${cfg.linuxUser} /mnt/ssd
+# 3. Adaugă linia în /etc/fstab și testează cu: sudo mount -a && mountpoint /mnt/ssd
+
+UUID=<UUID_PARTITIE_SSD>  /mnt/ssd  ext4  defaults,noatime,nofail,x-systemd.device-timeout=5  0  2
+`;
+}
+
 export function generateKioskScript(cfg: Phase0Config): string {
   const dir = stripTrailingSlash(cfg.installDir);
   return `#!/usr/bin/env bash
@@ -647,6 +690,30 @@ export function generateAllArtifacts(cfg: Phase0Config): GeneratedArtifact[] {
       content: generateVisionUnit(cfg),
     },
     {
+      id: 'systemd-serial-bridge',
+      section: 'systemd',
+      title: 'edge-serial-bridge.service (Plan B USB)',
+      filename: 'edge-serial-bridge.service',
+      targetPath: '/etc/systemd/system/edge-serial-bridge.service',
+      permissions: '0644',
+      owner: 'root:root',
+      language: 'ini',
+      summary: `Unitate opțională Plan B USB Serial (dezactivată implicit, grup dialout); activabilă prin systemctl enable --now.`,
+      content: generateSerialBridgeUnit(cfg),
+    },
+    {
+      id: 'fstab-ssd',
+      section: 'env',
+      title: 'fstab_ssd.example (Opțional Micro SSD)',
+      filename: 'fstab_ssd.example',
+      targetPath: '/etc/fstab',
+      permissions: '0644',
+      owner: 'root:root',
+      language: 'env',
+      summary: 'Exemplu montare ext4 Micro SSD în /mnt/ssd cu opțiunile nofail,noatime pentru fallback automat pe SD.',
+      content: generateFstabSsdExample(cfg),
+    },
+    {
       id: 'start-kiosk',
       section: 'kiosk',
       title: 'start_kiosk.sh',
@@ -669,6 +736,7 @@ export function generateStandaloneInstaller(cfg: Phase0Config): string {
   const powersaveContent = generatePowersaveUnit(cfg).trimEnd();
   const coreContent = generateCoreUnit(cfg).trimEnd();
   const visionContent = generateVisionUnit(cfg).trimEnd();
+  const serialBridgeContent = generateSerialBridgeUnit(cfg).trimEnd();
   const kioskContent = generateKioskScript(cfg).trimEnd();
 
   return `#!/usr/bin/env bash
@@ -793,9 +861,11 @@ if [[ -d "\${REPO_ROOT}/edgeguard" ]]; then
   rm -rf "\${INSTALL_DIR}/edgeguard/__pycache__"
   chown -R "\${LINUX_USER}:\${LINUX_USER}" "\${INSTALL_DIR}/edgeguard"
 fi
-if [[ -f "\${REPO_ROOT}/serial_bridge.py" ]]; then
-  install -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${REPO_ROOT}/serial_bridge.py" "\${INSTALL_DIR}/serial_bridge.py"
-fi
+for exec_file in serial_bridge.py verify_demo.sh sim_node.py; do
+  if [[ -f "\${REPO_ROOT}/\${exec_file}" ]]; then
+    install -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${REPO_ROOT}/\${exec_file}" "\${INSTALL_DIR}/\${exec_file}"
+  fi
+done
 if [[ -d "\${REPO_ROOT}/kiosk" ]]; then
   cp -a "\${REPO_ROOT}/kiosk/." "\${INSTALL_DIR}/kiosk/"
   chown -R "\${LINUX_USER}:\${LINUX_USER}" "\${INSTALL_DIR}/kiosk"
@@ -829,7 +899,11 @@ cat <<'__EDGE_VISION__' > /etc/systemd/system/edge-vision.service
 ${visionContent}
 __EDGE_VISION__
 
-chmod 644 /etc/systemd/system/wlan0-powersave.service /etc/systemd/system/edge-core.service /etc/systemd/system/edge-vision.service
+cat <<'__EDGE_SERIAL_BRIDGE__' > /etc/systemd/system/edge-serial-bridge.service
+${serialBridgeContent}
+__EDGE_SERIAL_BRIDGE__
+
+chmod 644 /etc/systemd/system/wlan0-powersave.service /etc/systemd/system/edge-core.service /etc/systemd/system/edge-vision.service /etc/systemd/system/edge-serial-bridge.service
 systemctl daemon-reload
 systemctl enable --now wlan0-powersave.service
 systemctl enable edge-core.service edge-vision.service
@@ -876,6 +950,7 @@ echo "Instalare EdgeGuard finalizată."
 echo "Pași următori:"
 echo "  1. Verifică secretele: sudo nano \${INSTALL_DIR}/.env"
 echo "  2. Pornește serviciile: sudo systemctl restart edge-core.service edge-vision.service"
+echo "  3. Opțional (Plan B USB Serial): sudo systemctl enable --now edge-serial-bridge.service"
 `;
 }
 

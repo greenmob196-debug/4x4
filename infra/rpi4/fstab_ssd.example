@@ -1,0 +1,19 @@
+# EdgeGuard Faza 0 (Opțional) — Exemplu intrare /etc/fstab pentru Micro SSD (/mnt/ssd)
+#
+# Pași recomandați pe Raspberry Pi 4 (Bookworm):
+#   1. Identifică UUID-ul partiției ext4 de pe Micro SSD:
+#        lsblk -f
+#        sudo blkid /dev/sda1
+#   2. Creează punctul de montare și acordă drepturi utilizatorului pi:
+#        sudo mkdir -p /mnt/ssd
+#        sudo chown pi:pi /mnt/ssd
+#   3. Adaugă linia de mai jos în /etc/fstab (înlocuind <UUID_PARTITIE_SSD>):
+#        sudo nano /etc/fstab
+#   4. Testează montarea fără reboot:
+#        sudo mount -a && mountpoint /mnt/ssd && sudo chown -R pi:pi /mnt/ssd
+#
+# Opțiunile `nofail` și `x-systemd.device-timeout=5` garantează că RPi 4
+# bootează normal și cade automat pe stocarea locală SD (/var/lib/edge_guard)
+# dacă SSD-ul USB este deconectat.
+
+UUID=<UUID_PARTITIE_SSD>  /mnt/ssd  ext4  defaults,noatime,nofail,x-systemd.device-timeout=5  0  2

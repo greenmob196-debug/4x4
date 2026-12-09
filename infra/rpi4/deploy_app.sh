@@ -93,9 +93,11 @@ if [[ -d "${REPO_ROOT}/edgeguard" ]]; then
   chown -R "${LINUX_USER}:${LINUX_USER}" "${INSTALL_DIR}/edgeguard"
 fi
 
-if [[ -f "${REPO_ROOT}/serial_bridge.py" ]]; then
-  install -o "${LINUX_USER}" -g "${LINUX_USER}" -m 755 "${REPO_ROOT}/serial_bridge.py" "${INSTALL_DIR}/serial_bridge.py"
-fi
+for exec_file in serial_bridge.py verify_demo.sh sim_node.py; do
+  if [[ -f "${REPO_ROOT}/${exec_file}" ]]; then
+    install -o "${LINUX_USER}" -g "${LINUX_USER}" -m 755 "${REPO_ROOT}/${exec_file}" "${INSTALL_DIR}/${exec_file}"
+  fi
+done
 
 if [[ -d "${REPO_ROOT}/kiosk" ]]; then
   cp -a "${REPO_ROOT}/kiosk/." "${INSTALL_DIR}/kiosk/"

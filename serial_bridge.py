@@ -22,6 +22,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Optional
 
@@ -29,12 +30,10 @@ try:
     import serial  # type: ignore
     from serial import SerialException  # type: ignore
 except ImportError:
-    print(
-        "[EROARE] Lipseste pachetul pyserial. Instaleaza-l in venv cu:\n"
-        "  /opt/edge_guard/venv/bin/pip install pyserial",
-        file=sys.stderr,
-    )
-    sys.exit(1)
+    serial = None  # type: ignore[assignment]
+
+    class SerialException(OSError):  # type: ignore[no-redef]
+        """Fallback local pentru mediile fara pyserial (ex. teste unitare fara hardware)."""
 
 try:
     import httpx  # type: ignore
@@ -88,6 +87,56 @@ def _parse_env_file(env_path: Path) -> dict[str, str]:
     except OSError as exc:
         logger.warning("Nu pot citi %s: %s", env_path, exc)
     return values
+
+
+def resolve_bridge_config(
+    env: Optional[Mapping[str, str]] = None,
+    explicit_env_file: Optional[str] = None,
+) -> tuple[str, int, str]:
+    """Rezolva (port, baud, telemetry_url) preferand EDGE_* cu fallback la numele legacy."""
+    source: dict[str, str] = {}
+
+    candidates: list[Path] = []
+    if explicit_env_file:
+        candidates.append(Path(explicit_env_file))
+    candidates.extend(
+        [
+            Path("/opt/edge_guard/.env"),
+            Path(__file__).resolve().parent / ".env",
+            Path.cwd() / ".env",
+        ]
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            source.update(_parse_env_file(candidate))
+            break
+
+    active_env = os.environ if env is None else env
+    source.update({k: v for k, v in active_env.items() if v is not None})
+
+    port = (
+        source.get("EDGE_SERIAL_PORT", "").strip()
+        or source.get("SERIAL_PORT", "").strip()
+        or DEFAULT_PORT
+    )
+
+    raw_baud = (
+        source.get("EDGE_SERIAL_BAUD", "").strip()
+        or source.get("SERIAL_BAUD", "").strip()
+        or str(DEFAULT_BAUD)
+    )
+    try:
+        baud = int(raw_baud)
+    except ValueError:
+        logger.warning("Valoare baud invalida '%s'; folosesc implicit %d.", raw_baud, DEFAULT_BAUD)
+        baud = DEFAULT_BAUD
+
+    hub_url = (
+        source.get("EDGE_TELEMETRY_URL", "").strip()
+        or source.get("HUB_TELEMETRY_URL", "").strip()
+        or DEFAULT_HUB_URL
+    )
+    return port, baud, hub_url
 
 
 def load_edge_api_key(explicit_env: Optional[str] = None) -> str:
@@ -213,7 +262,11 @@ class TelemetryForwarder:
             return None
 
 
-def _open_serial_port(port: str, baud: int) -> serial.Serial:
+def _open_serial_port(port: str, baud: int) -> Any:
+    if serial is None:
+        raise RuntimeError(
+            "Lipseste pachetul pyserial. Instaleaza-l cu: /opt/edge_guard/venv/bin/pip install pyserial"
+        )
     ser = serial.Serial(
         port=port,
         baudrate=baud,
@@ -226,7 +279,49 @@ def _open_serial_port(port: str, baud: int) -> serial.Serial:
     return ser
 
 
+def process_serial_line(raw_line: bytes, forwarder: TelemetryForwarder) -> Optional[bytes]:
+    """Parseaza o linie primita pe Serial, o trimite la Hub si intoarce RELAY:1/0\\n sau None."""
+    if not raw_line:
+        return None
+
+    line = raw_line.decode("utf-8", errors="replace").strip()
+    if not line:
+        return None
+
+    # Liniile de diagnostic din node_mega.ino incep cu '#'
+    if line.startswith("#"):
+        logger.debug("MEGA: %s", line)
+        return None
+
+    if not line.startswith("{"):
+        logger.debug("Linie non-JSON ignorata: %s", line[:120])
+        return None
+
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError as exc:
+        logger.warning("JSON invalid pe Serial (%s): %s", exc, line[:140])
+        return None
+
+    if not isinstance(payload, dict):
+        logger.warning("Payload JSON nu este obiect: %s", line[:140])
+        return None
+
+    response = forwarder.post(payload)
+    if response is None:
+        return None
+
+    return b"RELAY:1\n" if bool(response.get("relay")) else b"RELAY:0\n"
+
+
 def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
+    if serial is None:
+        logger.error(
+            "Lipseste pachetul pyserial. Instaleaza-l in venv cu: "
+            "/opt/edge_guard/venv/bin/pip install pyserial"
+        )
+        return 1
+
     forwarder = TelemetryForwarder(hub_url, api_key)
     waiting_logged = False
 
@@ -242,7 +337,7 @@ def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
                 time.sleep(RECONNECT_DELAY_SEC)
                 continue
 
-            ser: Optional[serial.Serial] = None
+            ser: Optional[Any] = None
             try:
                 ser = _open_serial_port(port, baud)
                 waiting_logged = False
@@ -254,39 +349,10 @@ def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
                         raise SerialException(f"Dispozitivul {port} a disparut (cablu deconectat).")
 
                     raw_line = ser.readline()
-                    if not raw_line:
-                        continue
-
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-                    if not line:
-                        continue
-
-                    # Liniile de diagnostic din node_mega.ino incep cu '#'
-                    if line.startswith("#"):
-                        logger.debug("MEGA: %s", line)
-                        continue
-
-                    if not line.startswith("{"):
-                        logger.debug("Linie non-JSON ignorata: %s", line[:120])
-                        continue
-
-                    try:
-                        payload = json.loads(line)
-                    except json.JSONDecodeError as exc:
-                        logger.warning("JSON invalid pe Serial (%s): %s", exc, line[:140])
-                        continue
-
-                    if not isinstance(payload, dict):
-                        logger.warning("Payload JSON nu este obiect: %s", line[:140])
-                        continue
-
-                    response = forwarder.post(payload)
-                    if response is None:
-                        continue
-
-                    relay_cmd = b"RELAY:1\n" if bool(response.get("relay")) else b"RELAY:0\n"
-                    ser.write(relay_cmd)
-                    ser.flush()
+                    relay_cmd = process_serial_line(raw_line, forwarder)
+                    if relay_cmd is not None:
+                        ser.write(relay_cmd)
+                        ser.flush()
 
             except (SerialException, OSError) as exc:
                 if not _stop_requested:
@@ -312,25 +378,25 @@ def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="EdgeGuard Plan B USB Serial Bridge (/dev/ttyACM0 -> /api/telemetry)"
     )
     parser.add_argument(
         "--port",
-        default=os.environ.get("SERIAL_PORT", DEFAULT_PORT),
-        help=f"Portul serial Arduino Mega (default: {DEFAULT_PORT})",
+        default=None,
+        help=f"Portul serial Arduino Mega (env: EDGE_SERIAL_PORT / SERIAL_PORT, default: {DEFAULT_PORT})",
     )
     parser.add_argument(
         "--baud",
         type=int,
-        default=int(os.environ.get("SERIAL_BAUD", str(DEFAULT_BAUD))),
-        help=f"Viteza seriala baud (default: {DEFAULT_BAUD})",
+        default=None,
+        help=f"Viteza seriala baud (env: EDGE_SERIAL_BAUD / SERIAL_BAUD, default: {DEFAULT_BAUD})",
     )
     parser.add_argument(
         "--hub-url",
-        default=os.environ.get("HUB_TELEMETRY_URL", DEFAULT_HUB_URL),
-        help=f"Endpoint POST telemetrie hub (default: {DEFAULT_HUB_URL})",
+        default=None,
+        help=f"Endpoint POST telemetrie hub (env: EDGE_TELEMETRY_URL / HUB_TELEMETRY_URL, default: {DEFAULT_HUB_URL})",
     )
     parser.add_argument(
         "--env-file",
@@ -342,13 +408,18 @@ def main() -> int:
         action="store_true",
         help="Afiseaza si mesajele de diagnostic # [MEGA] de pe Serial",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.debug:
         logger.setLevel(logging.DEBUG)
 
     signal.signal(signal.SIGINT, _handle_signal)
     signal.signal(signal.SIGTERM, _handle_signal)
+
+    env_port, env_baud, env_hub_url = resolve_bridge_config(explicit_env_file=args.env_file)
+    port = args.port if args.port is not None else env_port
+    baud = args.baud if args.baud is not None else env_baud
+    hub_url = args.hub_url if args.hub_url is not None else env_hub_url
 
     api_key = load_edge_api_key(args.env_file)
     if not api_key or api_key.startswith("replace_with_"):
@@ -358,7 +429,7 @@ def main() -> int:
         )
         return 2
 
-    return run_bridge(args.port, args.baud, args.hub_url, api_key)
+    return run_bridge(port, baud, hub_url, api_key)
 
 
 if __name__ == "__main__":

@@ -97,7 +97,7 @@
           "enabled": true,
           "window_seconds": 15,
           "allowed_roles": ["parent", "caregiver"],
-          "relay_on_trigger": false,
+          "relay_on_trigger": true,
           "severity": "critical",
           "cooldown_seconds": 30
         },

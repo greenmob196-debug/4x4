@@ -40,7 +40,11 @@ from typing import Any
 
 import cv2
 import numpy as np
-from picamera2 import Picamera2
+
+try:
+    from picamera2 import Picamera2
+except ImportError:
+    Picamera2 = None  # type: ignore[assignment]
 
 
 # =============================================================================
@@ -449,8 +453,12 @@ def main() -> int:
         MAX_SNAPSHOT_FILES,
     )
 
-    picam2: Picamera2 | None = None
+    picam2: Any = None
     try:
+        if Picamera2 is None:
+            raise RuntimeError(
+                "Pachetul de sistem python3-picamera2 lipsește. Instalează-l prin apt pe Raspberry Pi 4."
+            )
         picam2 = Picamera2()
         # În picamera2, RGB888 produce ordinea de octeți compatibilă direct cu OpenCV BGR
         video_cfg = picam2.create_video_configuration(

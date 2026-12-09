@@ -1,0 +1,23 @@
+[Unit]
+Description=EdgeGuard Plan B USB Serial Bridge (Arduino Mega -> Local Hub)
+After=network-online.target edge-core.service
+Wants=edge-core.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=dialout
+WorkingDirectory=/opt/edge_guard
+EnvironmentFile=/opt/edge_guard/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/edge_guard/venv/bin/python /opt/edge_guard/serial_bridge.py
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
