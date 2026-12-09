@@ -1,0 +1,12 @@
+# EdgeGuard Vision Pipeline (vision.py) — Raspberry Pi Camera v2 (CSI)
+#
+# NOTA IMPORTANTA (Raspberry Pi OS 64-bit Bookworm / Python 3.11):
+#   - `picamera2` NU se instaleaza din PyPI; vine din pachetul apt `python3-picamera2`
+#     (impreuna cu libcamera si binding-urile de sistem).
+#   - Mediul virtual TREBUIE creat cu `--system-site-packages`:
+#       python3 -m venv --system-site-packages /opt/edge_guard/venv
+#   - `numpy` este fixat pe seria 1.26.x pentru compatibilitate ABI cu pachetele
+#     compilate din apt (`python3-picamera2` / `python3-simplejpeg`).
+
+numpy==1.26.4
+opencv-python-headless==4.10.0.84

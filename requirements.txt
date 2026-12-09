@@ -1,0 +1,9 @@
+# EdgeGuard Core Hub (hub.py) & Plan B Serial Bridge (serial_bridge.py)
+# Compatibil cu Python 3.11 pe Raspberry Pi OS 64-bit (Debian Bookworm)
+# Instalare: /opt/edge_guard/venv/bin/pip install -r requirements.txt
+
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+httpx==0.28.1
+pydantic==2.10.4
+pyserial==3.5

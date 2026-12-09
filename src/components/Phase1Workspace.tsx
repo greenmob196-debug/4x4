@@ -112,7 +112,7 @@ export function Phase1Workspace({ section }: Phase1WorkspaceProps) {
     return {
       id: 'contract-ws',
       section: 'deploy' as const,
-      title: 'WebSocket /ws — Snapshot complet către index.html',
+      title: 'WebSocket /ws — Snapshot complet către kiosk/index.html',
       filename: 'ws_contract.json',
       targetPath: '/contracts/api_contract.json (websocket)',
       permissions: '0644',
@@ -585,7 +585,7 @@ export function Phase1Workspace({ section }: Phase1WorkspaceProps) {
           >
             <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0" />
             <span>
-              Nodul este în stare de cădere simulată (telemetrie oprită). În producție Watchdog-ul declanșează la 60s, iar în Demo Mode la 12s.
+              Nodul este în stare de cădere simulată (telemetrie oprită). În producție Watchdog-ul trece în stale la 12.5s și declanșează offline la 25s, iar în Demo Mode la 6s / 12s (conform profiles.json).
             </span>
           </div>
         )}

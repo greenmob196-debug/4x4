@@ -165,11 +165,11 @@ const PHASE2_SECTIONS: NavSection[] = [
   {
     id: 'p2b-kiosk',
     phase: 'Faza 2B',
-    label: 'Kiosk UI (index.html)',
-    breadcrumb: 'Kiosk UI (index.html)',
+    label: 'Kiosk UI (kiosk/index.html)',
+    breadcrumb: 'Kiosk UI (kiosk/index.html)',
     headline: 'Interfață Touch 7" 800×480 (HTML/CSS/JS Inline, Zero CDN)',
     description:
-      'Interfață compactă fără scroll vertical pentru Chromium --kiosk: WebSocket /ws cu reconnect 2s, butoane ≥ 48px, sirenă Web Audio API cu ACKNOWLEDGE, calibrare MQ (+150), profiluri și evenimente SQLite live.',
+      'Interfață compactă fără scroll vertical pentru Chromium --kiosk: WebSocket /ws cu reconnect 2s, butoane ≥ 48px, sirenă Web Audio API cu ACKNOWLEDGE, calibrare MQ (+150), profiluri, stare NOD STALE și evenimente SQLite live.',
     icon: Monitor,
   },
   {
@@ -179,7 +179,7 @@ const PHASE2_SECTIONS: NavSection[] = [
     breadcrumb: 'Backend Core (hub.py)',
     headline: 'EdgeGuard Core Hub (FastAPI + SQLite WAL + Rule Engine)',
     description:
-      'Server complet FastAPI cu SQLite WAL pe /mnt/ssd (fallback automat SD), middleware strict IP + X-API-Key, CareLedger RFID, Watchdog 25s/12s, Active Net Probe și worker Telegram alert_outbox.',
+      'Server complet FastAPI cu SQLite WAL pe /mnt/ssd (fallback automat SD), persistență atomică runtime_state.json, middleware strict IP + X-API-Key, CareLedger RFID, Watchdog 25s/12s cu stare stale, Active Net Probe și worker Telegram alert_outbox cu backoff exponențial.',
     icon: Server,
   },
 ];
@@ -192,7 +192,7 @@ const PHASE3_SECTIONS: NavSection[] = [
     breadcrumb: 'Vision CSI (vision.py)',
     headline: 'EdgeGuard Vision Pipeline & Snapshot Micro-Server (vision.py)',
     description:
-      'Proces separat de hub.py pentru Raspberry Pi Camera v2 (640×360 RGB888, 3–5 FPS): detecție ROI în RAM cu debounce, raportare non-blocantă către /api/vision și micro-server 127.0.0.1:8001/snapshot cu rotație 200 JPG.',
+      'Proces separat de hub.py pentru Raspberry Pi Camera v2 (640×360 RGB888, 3–5 FPS): detecție mișcare ROI prin frame differencing în RAM (person_present derivat din mișcare, fără clasificator ML), raportare non-blocantă către /api/vision și micro-server 127.0.0.1:8001/snapshot cu rotație 200 JPG.',
     icon: Camera,
   },
 ];
@@ -351,7 +351,7 @@ export default function App() {
       owner: 'root:root',
       language: 'bash' as const,
       summary:
-        'Scrie toate cele 7 artefacte cu permisiunile corecte, activează AP-ul izolat, înregistrează unitățile systemd și configurează autostart-ul Wayland (labwc).',
+        'Validează AP_PASS din mediu/.env (fără parolă hardcodată), face deploy aplicație + venv --system-site-packages (deploy_app.sh), activează AP-ul izolat, înregistrează unitățile systemd și configurează autostart-ul Wayland (labwc + fallback wayfire.ini).',
       content: standaloneInstaller,
     }),
     [config.installDir, standaloneInstaller]

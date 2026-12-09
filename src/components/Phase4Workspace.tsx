@@ -58,7 +58,7 @@ export function Phase4Workspace() {
           owner: 'pi:pi',
           language: 'env',
           summary:
-            'Biblioteci Arduino necesare: WiFiEsp, MFRC522, DHT sensor library. Setează WIFI_PASS și EDGE_API_KEY identice cu /opt/edge_guard/.env înainte de upload.',
+            'Biblioteci Arduino necesare: WiFiEsp, MFRC522, DHT sensor library. Setează WIFI_PASS (identic cu AP_PASS) și EDGE_API_KEY din /opt/edge_guard/.env înainte de upload.',
           content: NODE_MEGA_INO_RAW,
         }}
       />

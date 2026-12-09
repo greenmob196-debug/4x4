@@ -1,2 +1,248 @@
-# 4x4
-something intellectual
+# EdgeGuard (Raspberry Pi 4 + Arduino Mega 2560)
+
+**EdgeGuard** este o platformă Edge rezilientă offline pentru monitorizarea siguranței rezidențiale și asistență (profiluri `senior`, `child` și `caregiver`). Sistemul combină un nod hardware cu senzori (**Arduino Mega 2560 + OSOYOO MEGA-IoT Shield**: gaz MQ-2, temperatură DHT11, mișcare PIR, cititor RFID RC522, releu 1 canal) și o cameră **Raspberry Pi Camera v2 (CSI)** cu un hub local **FastAPI + SQLite WAL** pe **Raspberry Pi 4**, un **Kiosk touch 7" (800×480)** fără dependențe externe și un worker asincron **Telegram** cu coadă `alert_outbox`.
+
+Toată logica critică (alarme, comandă releu, jurnalizare SQLite, CareLedger RFID și UI kiosk) funcționează **100% local și offline**, într-o rețea Wi-Fi AP izolată de internet (`wlan0`), iar notificările Telegram sunt livrate automat prin `eth0`/`usb0` imediat ce uplink-ul devine disponibil.
+
+---
+
+## Arhitectura sistemului
+
+```mermaid
+flowchart LR
+    subgraph Node["Nod Hardware (Arduino Mega 2560 + OSOYOO MEGA-IoT)"]
+        SENSORS["Senzori: MQ-2, DHT11, PIR, RFID RC522"]
+        RELAY["Releu 1 canal (D6)"]
+        ESP["ESP-12S Wi-Fi (Serial1)"]
+        USB["Plan B: USB Serial (/dev/ttyACM0)"]
+    end
+
+    subgraph AP["Rețea AP Izolată pe RPi 4 (wlan0)"]
+        WLAN["EdgeGuardAP · 192.168.4.1/24\nip_forward=0 · nftables FORWARD DROP"]
+    end
+
+    subgraph RPi["Raspberry Pi 4 (Bookworm 64-bit, Python 3.11, Wayland)"]
+        HUB["hub.py (:8000)\nFastAPI · Rule Engine · CareLedger"]
+        DB[("SQLite WAL\n/mnt/ssd/events.db\n(fallback /var/lib/edge_guard/)")]
+        STATE[("runtime_state.json\n(salvare atomică)")]
+        VISION["vision.py (:8001)\nPi Camera v2 CSI · Frame Differencing\nPOST /snapshot (200 JPG)"]
+        BRIDGE["serial_bridge.py\n(Plan B USB 115200 baud)"]
+        KIOSK["Chromium Kiosk 7&quot; (800×480)\nkiosk/index.html · WS /ws"]
+        OUTBOX["Worker alert_outbox\n(backoff exponențial + Active Net Probe)"]
+    end
+
+    TG["Telegram Bot API\n(prin uplink eth0 / usb0)"]
+
+    SENSORS --> ESP
+    ESP -- "POST /api/telemetry\n+ X-API-Key" --> WLAN
+    WLAN -- "HTTP 200 {ok, alarm, relay}" --> ESP
+    WLAN --> HUB
+    ESP --> RELAY
+
+    USB -. "JSON / RELAY:1|0" .-> BRIDGE
+    BRIDGE -. "POST 127.0.0.1:8000/api/telemetry" .-> HUB
+
+    VISION -- "POST 127.0.0.1:8000/api/vision\n+ X-API-Key" --> HUB
+    HUB -- "POST 127.0.0.1:8001/snapshot\n(async, non-blocant)" --> VISION
+
+    HUB <--> DB
+    HUB <--> STATE
+    HUB -- "GET / + WS /ws\n(exclusiv 127.0.0.1)" --> KIOSK
+    HUB --> OUTBOX
+    OUTBOX -- "sendMessage / sendPhoto\n(metadata_only / snapshot_on_critical)" --> TG
+```
+
+---
+
+## Componente și structura repository-ului
+
+| Componentă / Fișier | Rol |
+| --- | --- |
+| [`hub.py`](hub.py) & [`edgeguard/`](edgeguard/api.py) | Backend FastAPI (`:8000`) modularizat în pachetul `edgeguard/` ([`config.py`](edgeguard/config.py), [`models.py`](edgeguard/models.py), [`store.py`](edgeguard/store.py), [`rules.py`](edgeguard/rules.py), [`workers.py`](edgeguard/workers.py), [`api.py`](edgeguard/api.py)) cu `hub.py` ca shim compatibil pentru `uvicorn hub:app`: middleware strict IP + `X-API-Key`, motor de reguli, CareLedger RFID, Watchdog cu stare `stale`, SQLite WAL cu fallback SD, persistență `runtime_state.json`, Active Net Probe și worker Telegram `alert_outbox` cu backoff exponențial. |
+| [`vision.py`](vision.py) | Proces separat (`edge-vision.service`): captură CSI 640×360 @ 3–5 FPS prin `picamera2`, detecție mișcare ROI în RAM (frame differencing + debounce), raportare non-blocantă către `POST /api/vision` și micro-server loopback `127.0.0.1:8001/snapshot` (rotație strictă 200 JPG). |
+| [`kiosk/index.html`](kiosk/index.html) | Interfața touch 7" (800×480, zero CDN, zero scroll vertical) servită de `hub.py` pe `GET /` (exclusiv `127.0.0.1`). |
+| [`profiles.json`](profiles.json) | Configurația versionată pentru profilurile `senior`, `child`, `caregiver`, maparea cardurilor RFID, politica de notificări/outbox și multiplicatorul Demo Mode. |
+| [`node_mega/node_mega.ino`](node_mega/node_mega.ino) | Firmware Arduino Mega 2560 + OSOYOO MEGA-IoT Shield (fără `String`, WiFiEsp DHCP, ISR PIR, MQ-2 warm-up 90s, RC522 1 MHz SPI, DHT11 safe, releu D6 și comutator `USE_SERIAL_FALLBACK`). |
+| [`serial_bridge.py`](serial_bridge.py) | Plan B USB Serial Bridge (`/dev/ttyACM0`, 115200 baud, reconectare automată USB) între Mega și `http://127.0.0.1:8000/api/telemetry`, trimițând înapoi `RELAY:1`/`RELAY:0`. |
+| [`sim_node.py`](sim_node.py) | Simulator CLI interactiv (Python 3 stdlib, fără dependențe) pentru testarea locală a `hub.py` fără hardware. |
+| [`verify_demo.sh`](verify_demo.sh) | Script de audit pre-juriu pe RPi 4 (alimentare `vcgencmd`, stocare writable, NTP, `/health` 200, `/api/acknowledge` 403 pe `eth0`, `ip_forward=0` + `nftables`). |
+| [`contracts/api_contract.json`](contracts/api_contract.json) | Contract JSON Schema (Draft 2020-12) pentru `/api/telemetry`, `/api/vision` și WebSocket `/ws`. |
+| [`contracts/mega_pinout.json`](contracts/mega_pinout.json) | Harta verificată de pini Arduino Mega 2560 + OSOYOO MEGA-IoT Shield (zero conflicte de magistrală). |
+| [`infra/rpi4/install_phase0.sh`](infra/rpi4/install_phase0.sh) | Instalator complet idempotent pe RPi 4: validează `AP_PASS`, apelează deploy-ul aplicației, configurează AP izolat, systemd și autostart kiosk Wayland (`labwc` + fallback `wayfire.ini`). |
+| [`infra/rpi4/deploy_app.sh`](infra/rpi4/deploy_app.sh) | Script de deploy idempotent: instalează pachetele apt necesare, creează `/opt/edge_guard/venv --system-site-packages`, instalează `requirements*.txt` și copiază aplicația + `kiosk/`. |
+| [`infra/rpi4/setup_ap_nmcli.sh`](infra/rpi4/setup_ap_nmcli.sh) & [`infra/rpi4/99-isolate-wlan0`](infra/rpi4/99-isolate-wlan0) | Configurare Access Point WPA2-AES (`192.168.4.1/24`, fără parolă implicită) și dispatcher NetworkManager pentru `ip_forward=0` + `nftables FORWARD DROP` pe `wlan0`. |
+| [`infra/rpi4/start_kiosk.sh`](infra/rpi4/start_kiosk.sh) | Wrapper Chromium `--kiosk` nativ pe Wayland cu așteptare `/health`, curățare `Singleton*` și configurare audio PipeWire (`wpctl`). |
+| [`infra/rpi4/systemd/edge-core.service`](infra/rpi4/systemd/edge-core.service), [`edge-vision.service`](infra/rpi4/systemd/edge-vision.service), [`wlan0-powersave.service`](infra/rpi4/systemd/wlan0-powersave.service) | Unități systemd least-privilege (rulează `hub.py` folosind `EDGE_HOST`/`EDGE_PORT` din `.env`, `vision.py` și dezactivează power-save pe `wlan0`). |
+| [`.env.example`](.env.example), [`requirements.txt`](requirements.txt), [`requirements-vision.txt`](requirements-vision.txt), [`requirements-dev.txt`](requirements-dev.txt) | Template variabile de mediu și liste fixate de dependențe Python 3.11 (hub, vision, teste). |
+| [`tests/`](tests/conftest.py) & [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Suită `pytest` fără hardware ([`test_access.py`](tests/test_access.py), [`test_validation.py`](tests/test_validation.py), [`test_rule_engine.py`](tests/test_rule_engine.py), [`test_security.py`](tests/test_security.py)) și pipeline CI GitHub Actions (Python 3.11 + Node 20). |
+| [`index.html`](index.html), [`src/App.tsx`](src/App.tsx), [`src/infraGenerator.ts`](src/infraGenerator.ts) | Consola web React/Vite de configurare Faza 0–5, preview kiosk 1:1 și generator de artefacte exportabile (separată de [`kiosk/index.html`](kiosk/index.html)). |
+
+---
+
+## Matricea de acces pe rute (`hub.py`)
+
+Middleware-ul HTTP din [`hub.py`](hub.py) inspectează direct IP-ul conexiunii TCP (`request.client.host`, fără încredere în `X-Forwarded-For`) și compară `X-API-Key` în timp constant (`hmac.compare_digest`):
+
+| Rută | IP sursă permis | Autentificare | Comportament la respingere | Scop |
+| --- | --- | --- | --- | --- |
+| `GET /` | `127.0.0.1`, `::1` | Doar loopback | `HTTP 403` | Servește `kiosk/index.html` (override prin `EDGE_INDEX_HTML`; `index.html` din rădăcina Vite este blocat permanent). |
+| `WS /ws` | `127.0.0.1`, `::1` | Doar loopback | Close `1008` | Stream live WebSocket (`state_snapshot` / `state_update`) către interfața Kiosk. |
+| `POST /api/acknowledge` | `127.0.0.1`, `::1` | Doar loopback | `HTTP 403` | Oprește alarma activă și releul; în Demo Mode resetează cooldown-urile regulilor. |
+| `POST /api/profile` | `127.0.0.1`, `::1` | Doar loopback | `HTTP 403` | Schimbă profilul activ (`senior` / `child` / `caregiver`) și salvează atomic în `runtime_state.json`. |
+| `POST /api/demo_mode` | `127.0.0.1`, `::1` | Doar loopback | `HTTP 403` | Activează/dezactivează Demo Mode (inactivitate 15s, watchdog 12s) și salvează în `runtime_state.json`. |
+| `POST /api/policy` | `127.0.0.1`, `::1` | Doar loopback | `HTTP 403` | Actualizează `telegram_enabled` și `alert_media_policy` (`metadata_only` / `snapshot_on_critical`). |
+| `POST /api/calibrate_mq` | `127.0.0.1`, `::1` | Doar loopback | `HTTP 403` | Calibrează pragul MQ-2 la `min(1023, gas_raw + 150)` per profil și persistă în `runtime_state.json`. |
+| `POST /api/telemetry` | `192.168.4.0/24`, `127.0.0.1`, `::1` | Header `X-API-Key` | `HTTP 403` (IP) / `HTTP 401` (cheie) | Primește telemetria Arduino Mega / `serial_bridge.py` / `sim_node.py`; întoarce `{"ok": true, "alarm": bool, "relay": bool}`. |
+| `POST /api/vision` | `127.0.0.1`, `::1` | Header `X-API-Key` | `HTTP 403` (IP) / `HTTP 401` (cheie) | Primește starea ROI de la `vision.py` și evaluează regula `vision_roi_alert`. |
+| `GET /health` | Local / interfața de bind | Fără secrete | — | Readiness check pentru `start_kiosk.sh` și `verify_demo.sh` (`ok`, `storage_mode`, `active_profile`, `node_status`, `uplink_online`). |
+
+> Micro-serverul de snapshot din [`vision.py`](vision.py) ascultă exclusiv pe `127.0.0.1:8001` (`POST /snapshot`, `GET /health`).
+
+---
+
+## Limitare cunoscută: detecția `person_present` în `vision.py`
+
+În [`vision.py`](vision.py), clasa `RoiMotionDetector` efectuează **exclusiv detecție de mișcare prin frame differencing adaptiv în ROI** (nu rulează un clasificator ML/deep learning de persoane). Prin urmare:
+
+- Câmpul `person_present` este derivat direct din starea de mișcare debounced (`person_present = motion_in_roi = state_active`).
+- Mișcarea non-umană din ROI (animale de companie, perdele, variații bruște de iluminare) poate seta `person_present=true`.
+- O persoană complet nemișcată poate ieși treptat din detecție pe măsură ce fundalul adaptiv (`cv2.accumulateWeighted`) o absoarbe.
+- Contractul JSON din [`contracts/api_contract.json`](contracts/api_contract.json) păstrează intenționat ambele câmpuri (`person_present` și `motion_in_roi`) neschimbate, astfel încât un detector real de persoane (ex. TFLite / MobileNet-SSD / YOLO) să poată fi integrat ulterior în `vision.py` fără modificări în `hub.py`.
+
+---
+
+## Instalare pe Raspberry Pi 4
+
+Țintă testată: **Raspberry Pi 4** cu **Raspberry Pi OS 64-bit (Debian Bookworm, Python 3.11, Wayland)**.
+
+### 1. Clonare repository și configurare `/opt/edge_guard/.env`
+
+```bash
+git clone <URL_REPO> edgeguard
+cd edgeguard
+sudo install -d -o pi -g pi -m 755 /opt/edge_guard
+sudo install -o pi -g pi -m 600 .env.example /opt/edge_guard/.env
+sudo nano /opt/edge_guard/.env
+```
+
+Completează obligatoriu în `/opt/edge_guard/.env`:
+- `AP_PASS` — parolă WPA2-PSK privată (8–63 caractere; valorile implicite/placeholder sunt respinse înainte de orice modificare de rețea);
+- `EDGE_API_KEY` — cheie generată cu `openssl rand -hex 32` (identică cu `EDGE_API_KEY` din [`node_mega/node_mega.ino`](node_mega/node_mega.ino));
+- `TELEGRAM_BOT_TOKEN` și `TELEGRAM_CHAT_ID` — necesare pentru livrarea alertelor din `alert_outbox`.
+
+### 2. Provisionare completă (infrastructură + runtime Python + aplicație + Kiosk)
+
+```bash
+sudo bash infra/rpi4/install_phase0.sh
+```
+
+Scriptul este idempotent și execută automat:
+1. Verifică `AP_PASS` din mediu sau `/opt/edge_guard/.env` înainte de a atinge configurația de rețea (dacă `.env` lipsește, îl generează din [`.env.example`](.env.example) și oprește instalarea cu instrucțiuni).
+2. Rulează [`infra/rpi4/deploy_app.sh`](infra/rpi4/deploy_app.sh):
+   - instalează prin `apt` doar pachetele lipsă (`python3-venv`, `python3-picamera2`, `chromium`);
+   - creează `/opt/edge_guard/venv` cu `--system-site-packages` (necesar pentru `python3-picamera2` din apt) și instalează [`requirements.txt`](requirements.txt) + [`requirements-vision.txt`](requirements-vision.txt);
+   - copiază `hub.py`, pachetul `edgeguard/`, `vision.py`, `serial_bridge.py`, `profiles.json` și `kiosk/` în `/opt/edge_guard` (owner `pi:pi`, fără a suprascrie `.env`);
+   - creează `/var/lib/edge_guard` (fallback SQLite, `runtime_state.json`, snapshot-uri) cu owner `pi:pi`.
+3. Instalează [`infra/rpi4/99-isolate-wlan0`](infra/rpi4/99-isolate-wlan0) (`ip_forward=0` + `nftables FORWARD DROP` pe `wlan0`) și ridică AP-ul izolat (`192.168.4.1/24`).
+4. Instalează și activează unitățile systemd (`wlan0-powersave.service`, `edge-core.service`, `edge-vision.service`).
+5. Instalează `/opt/edge_guard/start_kiosk.sh` și configurează autostart-ul Wayland în `~/.config/labwc/autostart` (plus fallback în `~/.config/wayfire.ini`).
+
+> Pentru actualizarea ulterioară doar a codului aplicației (fără reconfigurarea AP-ului):
+> ```bash
+> sudo bash infra/rpi4/deploy_app.sh
+> sudo systemctl restart edge-core.service edge-vision.service
+> ```
+
+### 3. Pornire servicii
+
+```bash
+sudo systemctl restart edge-core.service edge-vision.service
+sudo systemctl status wlan0-powersave.service edge-core.service edge-vision.service --no-pager
+```
+
+---
+
+## Rulare locală fără hardware (`hub.py` + `sim_node.py`)
+
+Poți rula și testa întregul backend + interfața Kiosk pe orice laptop/PC cu Python 3.11+, fără Raspberry Pi și fără Arduino:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+```
+
+1. **Pornește hub-ul local** (în terminalul 1):
+
+```bash
+export EDGE_API_KEY="dev_local_key_123456"
+export EDGE_HOST="127.0.0.1"
+export EDGE_PORT="8000"
+export EDGE_FALLBACK_DB="./local_events.db"
+export EDGE_STATE_PATH="./local_runtime_state.json"
+python -m uvicorn hub:app --host 127.0.0.1 --port 8000
+```
+
+2. **Deschide interfața Kiosk** în browser la `http://127.0.0.1:8000` (servește automat [`kiosk/index.html`](kiosk/index.html)).
+
+3. **Pornește simulatorul de nod hardware** (în terminalul 2):
+
+```bash
+export EDGE_API_KEY="dev_local_key_123456"
+python3 sim_node.py --url http://127.0.0.1:8000/api/telemetry
+```
+
+Din `sim_node.py` poți trimite heartbeat-uri, vârfuri de gaz MQ-2, declanșări PIR, scanări RFID (`04A1B2C3` părinte, `04D4E5F6` îngrijitor, `04789ABC` senior) sau simula căderea nodului pentru Watchdog.
+
+4. **Rulează suita de teste automate (`pytest`)**:
+
+```bash
+pytest -v
+```
+
+---
+
+## Configuratorul web React (Vite)
+
+Repository-ul include și o consolă web React/TypeScript (intrarea [`index.html`](index.html) din rădăcină, distinctă de [`kiosk/index.html`](kiosk/index.html)) pentru personalizarea parametrilor Faza 0, exportul scriptului standalone de instalare, inspectarea contractelor/pinout-ului și preview interactiv 1:1 al interfeței kiosk:
+
+```bash
+npm install
+npm run dev       # pornește serverul local Vite pe http://localhost:3000
+npm run lint      # verificare strictă TypeScript (tsc --noEmit)
+npm run build     # build de producție în dist/
+```
+
+---
+
+## Verificare pre-demo cu `verify_demo.sh`
+
+Înainte de demonstrație / prezentarea în fața juriului pe Raspberry Pi 4, rulează:
+
+```bash
+sudo bash verify_demo.sh
+```
+
+Scriptul verifică automat următoarele 6 criterii (și iese cu cod nenul dacă vreunul eșuează):
+1. `vcgencmd get_throttled == 0x0` (alimentare 5V/3A stabilă, fără undervoltage sau throttling);
+2. stocare writable (`/mnt/ssd` sau fallback `/var/lib/edge_guard`);
+3. ceas sincronizat NTP prin `timedatectl`;
+4. `GET http://127.0.0.1:8000/health` returnează `HTTP 200`;
+5. `POST http://<IP_ETH0>:8000/api/acknowledge` returnează `HTTP 403` (rutele de control sunt blocate din rețea);
+6. `sysctl -n net.ipv4.ip_forward == 0` și regula `nftables` `FORWARD DROP` pentru `wlan0` este activă.
+
+---
+
+## Plan B: USB Serial Fallback (`serial_bridge.py`)
+
+Dacă rețeaua Wi-Fi locală nu poate fi folosită în timpul unei demonstrații, placa Arduino Mega 2560 poate comunica direct prin cablul USB cu Raspberry Pi 4:
+
+1. În [`node_mega/node_mega.ino`](node_mega/node_mega.ino), activează `#define USE_SERIAL_FALLBACK true` și reîncarcă firmware-ul pe Mega 2560.
+2. Conectează Arduino Mega la un port USB al Raspberry Pi 4 (`/dev/ttyACM0`).
+3. Pornește puntea serială (citește linii JSON la 115200 baud cu reconectare automată la scoaterea/reintroducerea cablului, face `POST http://127.0.0.1:8000/api/telemetry` cu `X-API-Key` din `.env` și trimite înapoi `RELAY:1\n` sau `RELAY:0\n`):
+
+```bash
+/opt/edge_guard/venv/bin/python /opt/edge_guard/serial_bridge.py
+```
+
+Parametri opționali prin variabile de mediu: `EDGE_SERIAL_PORT` (implicit `/dev/ttyACM0`), `EDGE_SERIAL_BAUD` (implicit `115200`), `EDGE_TELEMETRY_URL` (implicit `http://127.0.0.1:8000/api/telemetry`).

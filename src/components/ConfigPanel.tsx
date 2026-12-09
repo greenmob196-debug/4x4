@@ -71,15 +71,19 @@ export function ConfigPanel({ section, config, issues, onChange }: ConfigPanelPr
 
           <div>
             <label htmlFor="ap-pass" className="block text-xs font-medium text-slate-700 mb-1.5">
-              Parolă WPA2-PSK (8–63 caractere)
+              Validare parolă WPA2-PSK (nu se scrie în scripturi)
             </label>
             <input
               id="ap-pass"
               type="text"
+              placeholder="Setată la rulare în .env (AP_PASS) sau mediu"
               value={config.apPassphrase}
               onChange={(e) => onChange('apPassphrase', e.target.value)}
               className={monoInput}
             />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Scripturile exportate citesc AP_PASS exclusiv din /opt/edge_guard/.env sau mediu (8–63 caractere).
+            </p>
             {renderFeedback('apPassphrase')}
           </div>
 

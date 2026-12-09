@@ -377,9 +377,9 @@ export function Phase2BWorkspace() {
         artifact={{
           id: 'kiosk-index-html',
           section: 'deploy',
-          title: 'index.html — EdgeGuard Touch Kiosk 7" (800×480, zero CDN)',
+          title: 'kiosk/index.html — EdgeGuard Touch Kiosk 7" (800×480, zero CDN)',
           filename: 'index.html',
-          targetPath: '/opt/edge_guard/index.html',
+          targetPath: '/opt/edge_guard/kiosk/index.html',
           permissions: '0644',
           owner: 'pi:pi',
           language: 'env',

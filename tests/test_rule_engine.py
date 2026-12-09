@@ -1,0 +1,373 @@
+"""Teste unitare pentru motorul de reguli, CareLedger RFID, acknowledge și calibrate_mq."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from fastapi import HTTPException
+
+from tests.conftest import FakeMonotonicClock
+
+
+async def _count_events(hub_module: Any, rule: str) -> int:
+    events = await hub_module.store.get_recent_events(limit=50)
+    return sum(1 for ev in events if ev["rule"] == rule)
+
+
+async def test_gas_threshold_alarm_hysteresis_and_cooldown(
+    hub_module: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """Gaz peste prag -> alarmă critică + releu; sub (prag - 40) iese din histerezis; cooldown blochează a doua alertă."""
+    h = hub_module.hub
+    assert h.active_profile == "senior"
+    threshold = h.current_gas_threshold()  # 380 în profiles.json
+
+    # 1. Spike peste prag -> declanșează alarmă critică și releu ON
+    out1 = await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=threshold + 20,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert out1.alarm is True
+    assert out1.relay is True
+    assert h.alarm_level == "critical"
+    assert h.gas_in_alarm_hysteresis is True
+    assert await _count_events(hub_module, "gas_threshold") == 1
+
+    # 2. A doua citire peste prag în fereastra de cooldown (10s < 60s) -> blocată
+    fake_clock.advance(10.0)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=threshold + 30,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert await _count_events(hub_module, "gas_threshold") == 1
+
+    # 3. Scădere deasupra pragului de histerezis (prag - 30 > prag - 40) -> rămâne în histerezis
+    fake_clock.advance(5.0)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=threshold - 30,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert h.gas_in_alarm_hysteresis is True
+
+    # 4. Scădere sub (prag - 40) -> iese din histerezis
+    fake_clock.advance(5.0)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=threshold - 40,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert h.gas_in_alarm_hysteresis is False
+
+    # 5. Nou spike la doar 25s de la prima alertă (încă în cooldown 60s) -> cooldown trebuie să blocheze a doua alertă
+    fake_clock.advance(5.0)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=threshold + 25,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert await _count_events(hub_module, "gas_threshold") == 1
+
+    # 6. După expirarea cooldown-ului (>60s) și ieșirea din histerezis -> se poate declanșa o nouă alertă
+    fake_clock.advance(45.0)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=threshold + 25,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert await _count_events(hub_module, "gas_threshold") == 2
+
+
+async def test_mq_warming_up_ignores_high_gas(
+    hub_module: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """Cu mq_warming_up=True, valorile mari de gaz nu declanșează alarmă sau releu."""
+    h = hub_module.hub
+    out = await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=900,
+            mq_warming_up=True,
+            pir=False,
+            rfid_uid=None,
+            temp_c=23.0,
+        )
+    )
+    assert out.alarm is False
+    assert out.relay is False
+    assert await _count_events(hub_module, "gas_threshold") == 0
+
+
+async def test_child_profile_pir_requires_parent_rfid_window(
+    hub_module: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """Profil child: PIR fără RFID -> alertă; PIR după card de părinte în fereastră -> fără alertă."""
+    h = hub_module.hub
+    h.active_profile = "child"
+
+    # 1. PIR fără autentificare RFID -> declanșează alertă pir_requires_rfid_window_sec
+    out_unauth = await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=150,
+            mq_warming_up=False,
+            pir=True,
+            rfid_uid=None,
+            temp_c=22.5,
+        )
+    )
+    assert out_unauth.alarm is True
+    assert "pir_requires_rfid_window_sec" in h.active_rules
+    assert await _count_events(hub_module, "pir_requires_rfid_window_sec") == 1
+
+    # Resetăm alarma și trecem peste cooldown (30s în profilul child)
+    await h.acknowledge()
+    fake_clock.advance(35.0)
+
+    # 2. Scan card părinte (04A1B2C3) urmat de PIR în fereastra de 15s -> fără alertă
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=150,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid="04A1B2C3",
+            temp_c=22.5,
+        )
+    )
+    fake_clock.advance(5.0)
+    out_auth = await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=150,
+            mq_warming_up=False,
+            pir=True,
+            rfid_uid=None,
+            temp_c=22.5,
+        )
+    )
+    assert out_auth.alarm is False
+    assert await _count_events(hub_module, "pir_requires_rfid_window_sec") == 1
+
+
+async def test_rfid_careledger_checkin_debounce_checkout_and_unknown(
+    hub_module: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """RFID: check-in, debounce 3s, check-out și card necunoscut -> eveniment warning."""
+    h = hub_module.hub
+
+    # 1. Check-in îngrijitor (04D4E5F6)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=120,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid="04D4E5F6",
+            temp_c=22.0,
+        )
+    )
+    assert "04D4E5F6" in h.careledger_active_sessions
+    events = await hub_module.store.get_recent_events(limit=10)
+    assert events[0]["rule"] == "careledger_rfid"
+    assert "CHECK-IN" in events[0]["message"]
+
+    # 2. Debounce sub 3s (+1.5s) -> ignorat, fără al doilea eveniment
+    fake_clock.advance(1.5)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=120,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid="04D4E5F6",
+            temp_c=22.0,
+        )
+    )
+    assert "04D4E5F6" in h.careledger_active_sessions
+    assert await _count_events(hub_module, "careledger_rfid") == 1
+
+    # 3. După >= 3s (+4s) -> check-out
+    fake_clock.advance(4.0)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=120,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid="04D4E5F6",
+            temp_c=22.0,
+        )
+    )
+    assert "04D4E5F6" not in h.careledger_active_sessions
+    events = await hub_module.store.get_recent_events(limit=10)
+    assert events[0]["rule"] == "careledger_rfid"
+    assert "CHECK-OUT" in events[0]["message"]
+
+    # 4. Card necunoscut -> eveniment warning rfid_unknown
+    fake_clock.advance(5.0)
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=120,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid="DEADBEEF",
+            temp_c=22.0,
+        )
+    )
+    events = await hub_module.store.get_recent_events(limit=10)
+    assert events[0]["rule"] == "rfid_unknown"
+    assert events[0]["severity"] == "warning"
+
+
+async def test_acknowledge_stops_alarm_relay_and_resets_cooldowns_in_demo_mode(
+    hub_module: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """Acknowledge oprește alarma și releul; în Demo Mode resetează cooldown-urile."""
+    h = hub_module.hub
+    h.demo_mode = True
+
+    out_alarm = await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=500,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert out_alarm.alarm is True
+    assert out_alarm.relay is True
+    assert "gas_threshold" in h.rule_last_fired_mono
+
+    ack_res = await h.acknowledge()
+    assert ack_res["ok"] is True
+    assert ack_res["alarm"] is False
+    assert ack_res["relay"] is False
+    assert ack_res["cooldowns_reset"] is True
+    assert h.rule_last_fired_mono == {}
+
+    # Confirmă că un nou spike se poate declanșa imediat după ACK în Demo Mode
+    fake_clock.advance(1.0)
+    out_again = await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=500,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=24.0,
+        )
+    )
+    assert out_again.alarm is True
+    assert await _count_events(hub_module, "gas_threshold") == 2
+
+
+async def test_calibrate_mq_requires_telemetry_and_caps_at_1023(
+    hub_module: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """calibrate_mq -> 400 fără telemetrie, apoi prag = gas_raw + 150 plafonat la 1023."""
+    h = hub_module.hub
+
+    with pytest.raises(HTTPException) as exc_info:
+        await h.calibrate_mq(force=False)
+    assert exc_info.value.status_code == 400
+
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=260,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=23.0,
+        )
+    )
+    res_mid = await h.calibrate_mq(force=False)
+    assert res_mid["gas_threshold"] == 410
+    assert h.current_gas_threshold() == 410
+
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=950,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid=None,
+            temp_c=23.0,
+        )
+    )
+    res_cap = await h.calibrate_mq(force=False)
+    assert res_cap["gas_threshold"] == 1023
+    assert h.current_gas_threshold() == 1023
+
+
+async def test_vision_roi_alert_triggers_and_respects_child_rfid_suppression(
+    hub_module: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """process_vision declanșează vision_roi_alert și o suprimă în profilul child când există RFID autorizat."""
+    h = hub_module.hub
+    h.active_profile = "child"
+
+    # 1. Fără RFID autorizat -> alertă ROI
+    out1 = await h.process_vision(
+        hub_module.VisionIn(
+            person_present=True,
+            motion_in_roi=True,
+            roi_id="kitchen_stove",
+            confidence=0.91,
+            timestamp="2026-12-09T12:00:00Z",
+        )
+    )
+    assert out1.alarm is True
+    assert await _count_events(hub_module, "vision_roi_alert") == 1
+
+    await h.acknowledge()
+    fake_clock.advance(40.0)
+
+    # 2. Cu RFID părinte în fereastra activă -> suprimată
+    await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=140,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid="04A1B2C3",
+            temp_c=22.0,
+        )
+    )
+    fake_clock.advance(3.0)
+    out2 = await h.process_vision(
+        hub_module.VisionIn(
+            person_present=True,
+            motion_in_roi=True,
+            roi_id="kitchen_stove",
+            confidence=0.95,
+            timestamp="2026-12-09T12:00:43Z",
+        )
+    )
+    assert out2.alarm is False
+    assert await _count_events(hub_module, "vision_roi_alert") == 1

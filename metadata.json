@@ -1,5 +1,5 @@
 {
-  "name": "4x4",
-  "description": "Something intellectual — a focused 4x4 logic puzzle studio.",
+  "name": "EdgeGuard",
+  "description": "Platformă Edge rezilientă offline pentru monitorizare senzori și siguranță rezidențială (Raspberry Pi 4, FastAPI, Pi Camera CSI, Arduino Mega 2560).",
   "requestFramePermissions": []
 }

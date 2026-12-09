@@ -112,6 +112,24 @@
       color: #ffffff;
     }
 
+    .tag-iso-ok {
+      background: var(--green-soft);
+      color: var(--green-text);
+      border-color: #166534;
+    }
+
+    .tag-iso-danger {
+      background: var(--red-dark);
+      color: #ffffff;
+      border-color: var(--red-bg);
+    }
+
+    .tag-iso-unknown {
+      background: var(--surface-alt);
+      color: var(--muted);
+      border-color: var(--border);
+    }
+
     .tag-hb {
       background: var(--surface-alt);
       color: #e2e8f0;
@@ -119,6 +137,12 @@
       font-family: "DejaVu Sans Mono", ui-monospace, monospace;
       font-size: 13px;
       font-weight: 700;
+    }
+
+    .tag-hb.warn {
+      background: var(--orange-soft);
+      color: var(--orange-text);
+      border-color: #ea580c;
     }
 
     .tag-hb.stale {
@@ -463,6 +487,7 @@
       <div class="topbar-left">
         <span id="netBadge" class="status-tag tag-offline">OFFLINE RESILIENT (0 în coadă)</span>
         <span id="storageBadge" class="status-tag tag-storage-sd">SD LOCAL</span>
+        <span id="isoBadge" class="status-tag tag-iso-unknown">AP: necunoscut</span>
         <span id="warmupBadge" class="status-tag tag-warmup hidden">MQ WARMING UP</span>
       </div>
       <div class="topbar-right">
@@ -576,6 +601,7 @@
       var el = {
         netBadge: document.getElementById('netBadge'),
         storageBadge: document.getElementById('storageBadge'),
+        isoBadge: document.getElementById('isoBadge'),
         warmupBadge: document.getElementById('warmupBadge'),
         hbBadge: document.getElementById('hbBadge'),
         inlineToast: document.getElementById('inlineToast'),
@@ -779,6 +805,19 @@
           el.storageBadge.className = 'status-tag tag-storage-sd';
         }
 
+        // 2b. Izolare wlan0 (true / false / null -> necunoscut)
+        if (net.wlan0_isolated === true) {
+          el.isoBadge.textContent = 'AP: IZOLAT';
+          el.isoBadge.className = 'status-tag tag-iso-ok';
+        } else if (net.wlan0_isolated === false) {
+          el.isoBadge.textContent = 'AP: NEIZOLAT';
+          el.isoBadge.className = 'status-tag tag-iso-danger';
+        } else {
+          el.isoBadge.textContent = 'AP: necunoscut';
+          el.isoBadge.className = 'status-tag tag-iso-unknown';
+        }
+        el.isoBadge.title = 'Clienți AP (60s): ' + Number(net.ap_clients || 0);
+
         // 3. Sensors
         var sensors = data.sensors || {};
         var gasRaw = Number(sensors.gas_raw || 0);
@@ -891,6 +930,9 @@
         if (state.node_status === 'offline') {
           el.hbBadge.textContent = 'NOD OFFLINE (' + total + 's)';
           el.hbBadge.className = 'status-tag tag-hb stale';
+        } else if (state.node_status === 'stale') {
+          el.hbBadge.textContent = 'NOD STALE (' + total + 's)';
+          el.hbBadge.className = 'status-tag tag-hb warn';
         } else {
           el.hbBadge.textContent = 'HB: ' + total + 's';
           el.hbBadge.className = 'status-tag tag-hb';

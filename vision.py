@@ -3,8 +3,15 @@
 
 Rulează ca proces separat de hub.py (prin edge-vision.service):
 - Captură 640x360 @ 3-5 FPS cu picamera2 (RGB888) pentru Raspberry Pi Camera v2 (CSI).
-- Detecție robustă de mișcare/prezență în ROI prin frame differencing în RAM
-  cu prag de arie minimă și debounce 2-3 frame-uri. Zero video salvat pe disc.
+- Detecție de mișcare în ROI prin frame differencing în RAM (fundal adaptiv,
+  prag de arie minimă și debounce 2-3 frame-uri). Zero video salvat pe disc.
+- LIMITARE CUNOSCUTĂ (`person_present`): câmpul `person_present` din payload-ul
+  trimis către `POST /api/vision` NU provine dintr-un clasificator ML de persoane;
+  este derivat exclusiv din detecția de mișcare în ROI (`person_present == motion_in_roi`),
+  astfel încât obiecte în mișcare, animale de companie sau variații bruște de lumină
+  pot declanșa `person_present=true`, iar o persoană complet nemișcată poate dispărea
+  după adaptarea fundalului. Contractul JSON (`contracts/api_contract.json`) păstrează
+  ambele câmpuri separat pentru compatibilitate viitoare cu un detector real de persoane.
 - Ultimul frame păstrat exclusiv în RAM, protejat de threading.Lock.
 - Trimite POST http://127.0.0.1:8000/api/vision doar la schimbare de stare +
   keepalive la 10s, dintr-un thread dedicat cu timeout 1.5s (nu blochează captura).
@@ -287,6 +294,14 @@ class VisionPoster:
 
 
 class RoiMotionDetector:
+    """Detector de mișcare în ROI bazat exclusiv pe frame differencing adaptiv.
+
+    Notă / limitare:
+    Metoda ``process()`` setează ``person_present = motion_in_roi = self.state_active``
+    fără inferență ML de clasificare a persoanelor. Ambele câmpuri sunt menținute
+    pentru a respecta contractul JSON din ``contracts/api_contract.json``.
+    """
+
     def __init__(self) -> None:
         self._bg_float: np.ndarray | None = None
         self._on_streak: int = 0
@@ -294,6 +309,7 @@ class RoiMotionDetector:
         self.state_active: bool = False
 
     def process(self, frame: np.ndarray) -> tuple[bool, bool, float]:
+        """Evaluează mișcarea în ROI; ``person_present`` este derivat doar din mișcare."""
         roi = frame[ROI_Y : ROI_Y + ROI_H, ROI_X : ROI_X + ROI_W]
         gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
         blurred = cv2.GaussianBlur(gray, (21, 21), 0)
@@ -330,6 +346,7 @@ class RoiMotionDetector:
         if self.state_active and confidence < 0.5:
             confidence = 0.5
 
+        # Limitare documentată: fără clasificator ML, person_present reflectă doar mișcarea în ROI.
         person_present = self.state_active
         motion_in_roi = self.state_active
         return person_present, motion_in_roi, confidence

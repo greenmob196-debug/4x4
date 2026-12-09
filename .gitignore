@@ -1,0 +1,24 @@
+# Environment secrets
+.env
+
+# SQLite databases & WAL/SHM journals
+*.db
+*.db-wal
+*.db-shm
+
+# Python caches & virtual environments
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# Node.js dependencies & build output
+node_modules/
+dist/
+
+# Camera snapshots
+snapshots/
+
+# OS metadata
+.DS_Store

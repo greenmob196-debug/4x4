@@ -1,3 +1,6 @@
+import requirementsTxtRaw from '../requirements.txt?raw';
+import requirementsVisionTxtRaw from '../requirements-vision.txt?raw';
+
 export type SectionId = 'env' | 'network' | 'systemd' | 'kiosk' | 'deploy';
 
 export interface Phase0Config {
@@ -25,9 +28,12 @@ export interface Phase0Config {
   screenHeight: number;
 }
 
+export const LEGACY_AP_PASSPHRASE = 'EdgeGuard2026!';
+export const PLACEHOLDER_AP_PASSPHRASE = 'replace_with_wpa2_passphrase';
+
 export const DEFAULT_CONFIG: Phase0Config = {
   apSsid: 'EdgeGuardAP',
-  apPassphrase: 'EdgeGuard2026!',
+  apPassphrase: '',
   apChannel: 6,
   apInterface: 'wlan0',
   apIpCidr: '192.168.4.1/24',
@@ -99,17 +105,26 @@ export function validateConfig(cfg: Phase0Config): ValidationIssue[] {
     });
   }
 
-  if (cfg.apPassphrase.length < 8 || cfg.apPassphrase.length > 63) {
+  if (cfg.apPassphrase === LEGACY_AP_PASSPHRASE) {
+    issues.push({
+      field: 'apPassphrase',
+      severity: 'error',
+      message: `Parola implicită veche '${LEGACY_AP_PASSPHRASE}' este publică și interzisă. Alege o parolă WPA2-PSK unică.`,
+    });
+  } else if (cfg.apPassphrase === PLACEHOLDER_AP_PASSPHRASE) {
+    issues.push({
+      field: 'apPassphrase',
+      severity: 'error',
+      message: `Placeholder-ul '${PLACEHOLDER_AP_PASSPHRASE}' nu poate fi folosit ca parolă WPA2-PSK reală.`,
+    });
+  } else if (
+    cfg.apPassphrase.length > 0 &&
+    (cfg.apPassphrase.length < 8 || cfg.apPassphrase.length > 63)
+  ) {
     issues.push({
       field: 'apPassphrase',
       severity: 'error',
       message: 'Parola WPA2-PSK trebuie să aibă între 8 și 63 de caractere.',
-    });
-  } else if (cfg.apPassphrase === DEFAULT_CONFIG.apPassphrase) {
-    issues.push({
-      field: 'apPassphrase',
-      severity: 'warning',
-      message: 'Folosești parola demonstrativă WPA2; schimb-o înainte de deployment în producție.',
     });
   }
 
@@ -223,9 +238,17 @@ TELEGRAM_CHAT_ID=replace_with_telegram_chat_id
 # Cheie API locală EdgeGuard (generează cu: openssl rand -hex 32)
 EDGE_API_KEY=replace_with_edge_api_key
 
+# Credențiale Access Point Wi-Fi izolat (WPA2-PSK, 8–63 caractere; obligatorii înainte de instalare)
+# Trebuie să coincidă cu WIFI_SSID și WIFI_PASS din node_mega/node_mega.ino
+AP_SSID=${cfg.apSsid}
+AP_PASS=${PLACEHOLDER_AP_PASSPHRASE}
+
 # Binding server ASGI (accesibil local pe 127.0.0.1:${cfg.corePort} și pe AP ${ip}:${cfg.corePort})
 EDGE_HOST=0.0.0.0
 EDGE_PORT=${cfg.corePort}
+
+# Cale interfață Kiosk 7" servită de hub.py pe GET / (niciodată index.html din rădăcina Vite)
+EDGE_INDEX_HTML=${dir}/kiosk/index.html
 
 # Selector opțional sink audio PipeWire/wpctl (ID numeric sau substring ex. HDMI, USB, bcm2835)
 EDGE_AUDIO_SINK=${cfg.audioSinkMatch}
@@ -234,22 +257,36 @@ EDGE_AUDIO_VOLUME=${cfg.audioVolume}
 }
 
 export function generateNmcliScript(cfg: Phase0Config): string {
+  const dir = stripTrailingSlash(cfg.installDir);
   return `#!/usr/bin/env bash
 # EdgeGuard Faza 0 - Configurare ${cfg.apInterface} ca Wi-Fi Access Point WPA2 prin nmcli
 # Țintă: Raspberry Pi 4 (Raspberry Pi OS 64-bit Bookworm)
 set -euo pipefail
 
-if [[ \${EUID} -ne 0 ]]; then
-  echo "Eroare: rulează acest script cu sudo (root)." >&2
-  exit 1
-fi
-
 AP_CON_NAME=\${AP_CON_NAME:-${shQuote(cfg.apSsid)}}
 AP_SSID=\${AP_SSID:-${shQuote(cfg.apSsid)}}
-AP_PASS=\${AP_PASS:-${shQuote(cfg.apPassphrase)}}
+AP_PASS="\${AP_PASS:-}"
 AP_IFACE=\${AP_IFACE:-${shQuote(cfg.apInterface)}}
 AP_CHANNEL=\${AP_CHANNEL:-${shQuote(String(cfg.apChannel))}}
 AP_IP_CIDR=\${AP_IP_CIDR:-${shQuote(cfg.apIpCidr)}}
+
+LEGACY_AP_PASS=${shQuote(LEGACY_AP_PASSPHRASE)}
+PLACEHOLDER_AP_PASS=${shQuote(PLACEHOLDER_AP_PASSPHRASE)}
+
+if [[ -z "\${AP_PASS}" ]]; then
+  echo "Eroare: variabila AP_PASS lipsește. Setează o parolă WPA2-PSK privată (8–63 caractere) în mediu (ex. sudo AP_PASS='...' bash setup_ap_nmcli.sh) sau în ${dir}/.env." >&2
+  exit 1
+fi
+
+if [[ "\${AP_PASS}" == "\${LEGACY_AP_PASS}" ]]; then
+  echo "Eroare: AP_PASS nu poate folosi vechea parolă publică implicită ('\${LEGACY_AP_PASS}'). Alege o parolă WPA2-PSK unică." >&2
+  exit 1
+fi
+
+if [[ "\${AP_PASS}" == "\${PLACEHOLDER_AP_PASS}" ]]; then
+  echo "Eroare: AP_PASS conține încă placeholder-ul din .env.example ('\${PLACEHOLDER_AP_PASS}'). Înlocuiește-l cu o parolă WPA2-PSK reală." >&2
+  exit 1
+fi
 
 if [[ \${#AP_PASS} -lt 8 || \${#AP_PASS} -gt 63 ]]; then
   echo "Eroare: AP_PASS trebuie să aibă între 8 și 63 caractere (WPA2-PSK)." >&2
@@ -258,6 +295,11 @@ fi
 
 if ! [[ "\${AP_CHANNEL}" =~ ^([1-9]|1[0-3])$ ]]; then
   echo "Eroare: AP_CHANNEL trebuie să fie între 1 și 13 (banda 2.4 GHz bg)." >&2
+  exit 1
+fi
+
+if [[ \${EUID} -ne 0 ]]; then
+  echo "Eroare: rulează acest script cu sudo (root)." >&2
   exit 1
 fi
 
@@ -376,7 +418,7 @@ Group=${cfg.linuxUser}
 WorkingDirectory=${dir}
 EnvironmentFile=${dir}/.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=${dir}/venv/bin/python -m uvicorn ${cfg.uvicornTarget} --host 0.0.0.0 --port ${cfg.corePort}
+ExecStart=/bin/sh -c 'exec ${dir}/venv/bin/python -m uvicorn ${cfg.uvicornTarget} --host "$\${EDGE_HOST:-0.0.0.0}" --port "$\${EDGE_PORT:-${cfg.corePort}}"'
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=15
@@ -641,30 +683,132 @@ fi
 
 INSTALL_DIR=${shQuote(dir)}
 LINUX_USER=${shQuote(cfg.linuxUser)}
+ENV_FILE="\${INSTALL_DIR}/.env"
+LEGACY_AP_PASS=${shQuote(LEGACY_AP_PASSPHRASE)}
+PLACEHOLDER_AP_PASS=${shQuote(PLACEHOLDER_AP_PASSPHRASE)}
 
-echo "[1/6] Pregătire director \${INSTALL_DIR}..."
-install -d -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${INSTALL_DIR}" "\${INSTALL_DIR}/scripts"
+read_env_value() {
+  local file="\$1"
+  local key="\$2"
+  local line=""
+  local val=""
 
-echo "[2/6] Scriere .env.example și inițializare .env (fără suprascriere)..."
+  [[ -f "\${file}" ]] || return 0
+  line="\$(grep -E "^[[:space:]]*(export[[:space:]]+)?\${key}=" "\${file}" | tail -n 1 || true)"
+  [[ -n "\${line}" ]] || return 0
+
+  val="\${line#*=}"
+  val="\${val%\$'\\r'}"
+  val="\${val#"\${val%%[![:space:]]*}"}"
+  val="\${val%"\${val##*[![:space:]]}"}"
+  if [[ \${#val} -ge 2 ]]; then
+    if [[ "\${val:0:1}" == '"' && "\${val: -1}" == '"' ]] || [[ "\${val:0:1}" == "'" && "\${val: -1}" == "'" ]]; then
+      val="\${val:1:\${#val}-2}"
+    fi
+  fi
+  printf '%s' "\${val}"
+}
+
+echo "[1/7] Pregătire directoare \${INSTALL_DIR} și /var/lib/edge_guard..."
+DATA_DIR="/var/lib/edge_guard"
+REPO_ROOT="\${REPO_ROOT:-\$(pwd)}"
+install -d -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${INSTALL_DIR}" "\${INSTALL_DIR}/scripts" "\${INSTALL_DIR}/kiosk" "\${DATA_DIR}" "\${DATA_DIR}/snapshots"
+
+echo "[2/7] Scriere .env.example și inițializare .env (fără suprascriere)..."
 cat <<'__EDGE_ENV__' > "\${INSTALL_DIR}/.env.example"
 ${envContent}
 __EDGE_ENV__
 chown "\${LINUX_USER}:\${LINUX_USER}" "\${INSTALL_DIR}/.env.example"
 chmod 644 "\${INSTALL_DIR}/.env.example"
 
-if [[ ! -f "\${INSTALL_DIR}/.env" ]]; then
-  install -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 600 "\${INSTALL_DIR}/.env.example" "\${INSTALL_DIR}/.env"
-  echo "  -> Creat \${INSTALL_DIR}/.env (completează TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, EDGE_API_KEY)."
+if [[ ! -f "\${ENV_FILE}" ]]; then
+  install -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 600 "\${INSTALL_DIR}/.env.example" "\${ENV_FILE}"
+  echo "  -> Creat \${ENV_FILE} (chmod 600) din .env.example."
 fi
 
-echo "[3/6] Instalare NetworkManager dispatcher 99-isolate-wlan0..."
+# Rezolvă AP_PASS și AP_SSID din mediu sau din .env înainte de orice modificare de rețea
+if [[ -z "\${AP_PASS:-}" ]]; then
+  AP_PASS="\$(read_env_value "\${ENV_FILE}" "AP_PASS")"
+fi
+if [[ -z "\${AP_SSID:-}" ]]; then
+  AP_SSID="\$(read_env_value "\${ENV_FILE}" "AP_SSID")"
+fi
+
+if [[ -z "\${AP_PASS}" || "\${AP_PASS}" == "\${LEGACY_AP_PASS}" || "\${AP_PASS}" == "\${PLACEHOLDER_AP_PASS}" || \${#AP_PASS} -lt 8 || \${#AP_PASS} -gt 63 ]]; then
+  echo "Eroare: AP_PASS lipsește sau este invalidă (nu poate fi goală, '\${LEGACY_AP_PASS}' sau '\${PLACEHOLDER_AP_PASS}'; trebuie să aibă 8–63 caractere)." >&2
+  echo "Instalarea a fost oprită înainte de orice modificare de rețea." >&2
+  echo "Pași necesari:" >&2
+  echo "  1. Editează \${ENV_FILE} și setează AP_PASS cu o parolă WPA2-PSK privată (8–63 caractere)," >&2
+  echo "     sau rulează: sudo AP_PASS='ParolaTaSecreta' bash install_edgeguard_phase0.sh" >&2
+  echo "  2. Rulează din nou: sudo bash install_edgeguard_phase0.sh" >&2
+  exit 1
+fi
+
+export AP_PASS
+if [[ -n "\${AP_SSID:-}" ]]; then
+  export AP_SSID
+fi
+
+echo "[3/7] Pachete apt, venv (--system-site-packages) și deploy aplicație..."
+MISSING_APT=()
+for pkg in python3-venv python3-picamera2; do
+  if ! dpkg -s "\${pkg}" >/dev/null 2>&1; then
+    MISSING_APT+=("\${pkg}")
+  fi
+done
+if ! dpkg -s chromium >/dev/null 2>&1 && ! dpkg -s chromium-browser >/dev/null 2>&1; then
+  MISSING_APT+=(chromium)
+fi
+if [[ \${#MISSING_APT[@]} -gt 0 ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y --no-install-recommends "\${MISSING_APT[@]}"
+fi
+
+cat <<'__EDGE_REQ__' > "\${INSTALL_DIR}/requirements.txt"
+${requirementsTxtRaw.trimEnd()}
+__EDGE_REQ__
+cat <<'__EDGE_REQ_VISION__' > "\${INSTALL_DIR}/requirements-vision.txt"
+${requirementsVisionTxtRaw.trimEnd()}
+__EDGE_REQ_VISION__
+chown "\${LINUX_USER}:\${LINUX_USER}" "\${INSTALL_DIR}/requirements.txt" "\${INSTALL_DIR}/requirements-vision.txt"
+chmod 644 "\${INSTALL_DIR}/requirements.txt" "\${INSTALL_DIR}/requirements-vision.txt"
+
+VENV_DIR="\${INSTALL_DIR}/venv"
+if [[ ! -x "\${VENV_DIR}/bin/python" ]]; then
+  runuser -u "\${LINUX_USER}" -- python3 -m venv --system-site-packages "\${VENV_DIR}"
+fi
+runuser -u "\${LINUX_USER}" -- "\${VENV_DIR}/bin/pip" install --no-input \\
+  -r "\${INSTALL_DIR}/requirements.txt" \\
+  -r "\${INSTALL_DIR}/requirements-vision.txt"
+
+for app_file in hub.py vision.py profiles.json; do
+  if [[ -f "\${REPO_ROOT}/\${app_file}" ]]; then
+    install -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 644 "\${REPO_ROOT}/\${app_file}" "\${INSTALL_DIR}/\${app_file}"
+  fi
+done
+if [[ -d "\${REPO_ROOT}/edgeguard" ]]; then
+  install -d -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${INSTALL_DIR}/edgeguard"
+  cp -a "\${REPO_ROOT}/edgeguard/." "\${INSTALL_DIR}/edgeguard/"
+  rm -rf "\${INSTALL_DIR}/edgeguard/__pycache__"
+  chown -R "\${LINUX_USER}:\${LINUX_USER}" "\${INSTALL_DIR}/edgeguard"
+fi
+if [[ -f "\${REPO_ROOT}/serial_bridge.py" ]]; then
+  install -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${REPO_ROOT}/serial_bridge.py" "\${INSTALL_DIR}/serial_bridge.py"
+fi
+if [[ -d "\${REPO_ROOT}/kiosk" ]]; then
+  cp -a "\${REPO_ROOT}/kiosk/." "\${INSTALL_DIR}/kiosk/"
+  chown -R "\${LINUX_USER}:\${LINUX_USER}" "\${INSTALL_DIR}/kiosk"
+fi
+
+echo "[4/7] Instalare NetworkManager dispatcher 99-isolate-wlan0..."
 cat <<'__EDGE_DISPATCHER__' > /etc/NetworkManager/dispatcher.d/99-isolate-wlan0
 ${dispatcherContent}
 __EDGE_DISPATCHER__
 chown root:root /etc/NetworkManager/dispatcher.d/99-isolate-wlan0
 chmod 755 /etc/NetworkManager/dispatcher.d/99-isolate-wlan0
 
-echo "[4/6] Configurare Wi-Fi Access Point (${cfg.apSsid}) prin nmcli..."
+echo "[5/7] Configurare Wi-Fi Access Point (${cfg.apSsid}) prin nmcli..."
 cat <<'__EDGE_NMCLI__' > "\${INSTALL_DIR}/scripts/setup_ap_nmcli.sh"
 ${nmcliContent}
 __EDGE_NMCLI__
@@ -672,7 +816,7 @@ chown root:root "\${INSTALL_DIR}/scripts/setup_ap_nmcli.sh"
 chmod 755 "\${INSTALL_DIR}/scripts/setup_ap_nmcli.sh"
 bash "\${INSTALL_DIR}/scripts/setup_ap_nmcli.sh"
 
-echo "[5/6] Instalare unități systemd..."
+echo "[6/7] Instalare unități systemd..."
 cat <<'__EDGE_POWERSAVE__' > /etc/systemd/system/wlan0-powersave.service
 ${powersaveContent}
 __EDGE_POWERSAVE__
@@ -690,28 +834,47 @@ systemctl daemon-reload
 systemctl enable --now wlan0-powersave.service
 systemctl enable edge-core.service edge-vision.service
 
-echo "[6/6] Instalare wrapper Kiosk 7\\" (Wayland + wpctl)..."
+echo "[7/7] Instalare wrapper Kiosk 7\\" (Wayland + wpctl) și autostart labwc + wayfire..."
 cat <<'__EDGE_KIOSK__' > "\${INSTALL_DIR}/start_kiosk.sh"
 ${kioskContent}
 __EDGE_KIOSK__
 chown "\${LINUX_USER}:\${LINUX_USER}" "\${INSTALL_DIR}/start_kiosk.sh"
 chmod 755 "\${INSTALL_DIR}/start_kiosk.sh"
 
-# Autostart Wayland (labwc pe Raspberry Pi OS Bookworm)
-LABWC_DIR="/home/\${LINUX_USER}/.config/labwc"
-if [[ -d "/home/\${LINUX_USER}" ]]; then
+# Autostart Wayland: labwc (Bookworm implicit) + fallback wayfire.ini
+USER_HOME="\$(getent passwd "\${LINUX_USER}" | cut -d: -f6 || true)"
+USER_HOME="\${USER_HOME:-/home/\${LINUX_USER}}"
+if [[ -d "\${USER_HOME}" ]]; then
+  LABWC_DIR="\${USER_HOME}/.config/labwc"
   install -d -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${LABWC_DIR}"
   if ! grep -Fq "\${INSTALL_DIR}/start_kiosk.sh" "\${LABWC_DIR}/autostart" 2>/dev/null; then
     printf '%s &\\n' "\${INSTALL_DIR}/start_kiosk.sh" >> "\${LABWC_DIR}/autostart"
-    chown "\${LINUX_USER}:\${LINUX_USER}" "\${LABWC_DIR}/autostart"
-    chmod 755 "\${LABWC_DIR}/autostart"
   fi
+  chown "\${LINUX_USER}:\${LINUX_USER}" "\${LABWC_DIR}/autostart"
+  chmod 755 "\${LABWC_DIR}/autostart"
+
+  WF_CFG="\${USER_HOME}/.config/wayfire.ini"
+  install -d -o "\${LINUX_USER}" -g "\${LINUX_USER}" -m 755 "\${USER_HOME}/.config"
+  if ! grep -Fq "\${INSTALL_DIR}/start_kiosk.sh" "\${WF_CFG}" 2>/dev/null; then
+    if [[ -f "\${WF_CFG}" ]] && grep -q '^\\[autostart\\]' "\${WF_CFG}"; then
+      TMP_WF="\$(mktemp)"
+      awk -v line="edgeguard_kiosk = \${INSTALL_DIR}/start_kiosk.sh" '
+        /^\\[autostart\\]/ && !inserted { print; print line; inserted=1; next }
+        { print }
+      ' "\${WF_CFG}" > "\${TMP_WF}"
+      mv "\${TMP_WF}" "\${WF_CFG}"
+    else
+      printf '\\n[autostart]\\nedgeguard_kiosk = %s\\n' "\${INSTALL_DIR}/start_kiosk.sh" >> "\${WF_CFG}"
+    fi
+  fi
+  chown "\${LINUX_USER}:\${LINUX_USER}" "\${WF_CFG}"
+  chmod 644 "\${WF_CFG}"
 fi
 
 echo ""
-echo "Instalare Faza 0 finalizată."
+echo "Instalare EdgeGuard finalizată."
 echo "Pași următori:"
-echo "  1. Editează secretele: sudo nano \${INSTALL_DIR}/.env"
+echo "  1. Verifică secretele: sudo nano \${INSTALL_DIR}/.env"
 echo "  2. Pornește serviciile: sudo systemctl restart edge-core.service edge-vision.service"
 `;
 }
