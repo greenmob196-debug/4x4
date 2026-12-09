@@ -362,6 +362,25 @@ class SQLiteStore:
             next_attempt_at,
         )
 
+    def _reset_pending_outbox_backoff_sync(self) -> int:
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                cur.execute(
+                    "UPDATE alert_outbox SET next_attempt_at = NULL WHERE status = 'pending'"
+                )
+                updated = cur.rowcount
+                cur.execute("COMMIT")
+                return updated
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+
+    async def reset_pending_outbox_backoff(self) -> int:
+        return await asyncio.to_thread(self._reset_pending_outbox_backoff_sync)
+
     def _get_outbox_stats_sync(self) -> dict[str, Any]:
         with self._lock:
             conn = self._require_conn()

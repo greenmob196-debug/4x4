@@ -76,9 +76,9 @@
       align-items: center;
       justify-content: center;
       height: 36px;
-      padding: 0 10px;
+      padding: 0 7px;
       border-radius: 6px;
-      font-size: 13px;
+      font-size: 11px;
       font-weight: 800;
       letter-spacing: 0.02em;
       white-space: nowrap;
@@ -135,7 +135,7 @@
       color: #e2e8f0;
       border-color: var(--border);
       font-family: "DejaVu Sans Mono", ui-monospace, monospace;
-      font-size: 13px;
+      font-size: 11px;
       font-weight: 700;
     }
 
@@ -485,10 +485,10 @@
     <!-- 1. Top Status Bar -->
     <header class="topbar">
       <div class="topbar-left">
-        <span id="netBadge" class="status-tag tag-offline">OFFLINE RESILIENT (0 în coadă)</span>
+        <span id="netBadge" class="status-tag tag-offline">OFFLINE (0)</span>
         <span id="storageBadge" class="status-tag tag-storage-sd">SD LOCAL</span>
-        <span id="isoBadge" class="status-tag tag-iso-unknown">AP: necunoscut</span>
-        <span id="warmupBadge" class="status-tag tag-warmup hidden">MQ WARMING UP</span>
+        <span id="isoBadge" class="status-tag tag-iso-unknown">AP ?</span>
+        <span id="warmupBadge" class="status-tag tag-warmup hidden">WARMUP</span>
       </div>
       <div class="topbar-right">
         <span id="inlineToast" class="toast-inline hidden" role="status"></span>
@@ -786,10 +786,10 @@
         var outbox = data.outbox || {};
         var pending = Number(outbox.pending_count || 0);
         if (net.uplink_online) {
-          el.netBadge.textContent = 'ONLINE (EDGE + ALERTS)';
+          el.netBadge.textContent = 'ONLINE';
           el.netBadge.className = 'status-tag tag-online';
         } else {
-          el.netBadge.textContent = 'OFFLINE RESILIENT (' + pending + ' în coadă)';
+          el.netBadge.textContent = 'OFFLINE (' + pending + ')';
           el.netBadge.className = 'status-tag tag-offline';
         }
 
@@ -808,13 +808,13 @@
 
         // 2b. Izolare wlan0 (true / false / null -> necunoscut)
         if (net.wlan0_isolated === true) {
-          el.isoBadge.textContent = 'AP: IZOLAT';
+          el.isoBadge.textContent = 'AP OK';
           el.isoBadge.className = 'status-tag tag-iso-ok';
         } else if (net.wlan0_isolated === false) {
-          el.isoBadge.textContent = 'AP: NEIZOLAT';
+          el.isoBadge.textContent = 'AP NEIZOLAT';
           el.isoBadge.className = 'status-tag tag-iso-danger';
         } else {
-          el.isoBadge.textContent = 'AP: necunoscut';
+          el.isoBadge.textContent = 'AP ?';
           el.isoBadge.className = 'status-tag tag-iso-unknown';
         }
         el.isoBadge.title = 'Clienți AP (60s): ' + Number(net.ap_clients || 0);

@@ -387,8 +387,8 @@ class EdgeGuardHub:
         elif self.alarm_level != "critical":
             self.alarm_level = "warning"
 
-        # Logica releu: relay=true pe alertă critică / regulă cu relay_on_trigger până la ACKNOWLEDGE
-        if latch_relay or severity == "critical":
+        # Logica releu: relay=true strict pe regulile cu relay_on_trigger până la ACKNOWLEDGE
+        if latch_relay:
             if not self.relay_active:
                 self.relay_active = True
                 self.relay_source = "auto"
@@ -711,7 +711,7 @@ class EdgeGuardHub:
     ) -> dict[str, Any]:
         events = await self.store.get_recent_events(limit=15)
         outbox_stats = await self.store.get_outbox_stats()
-        storage_metrics = self.store.get_storage_metrics()
+        storage_metrics = await asyncio.to_thread(self.store.get_storage_metrics)
         wlan0_isolated = await asyncio.to_thread(check_wlan0_isolated)
         ap_clients_count = self.get_active_ap_clients_count()
 

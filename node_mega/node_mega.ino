@@ -499,8 +499,8 @@ static bool sendTelemetrySerialFallback() {
   Serial.println(jsonBuf);
   Serial.flush();
 
-  // Așteaptă până la 400ms răspunsul RELAY:1 / RELAY:0 de la serial_bridge.py
-  unsigned long deadline = millis() + 400UL;
+  // Așteaptă până la 2000ms răspunsul RELAY:1 / RELAY:0 de la serial_bridge.py
+  unsigned long deadline = millis() + 2000UL;
   bool acked = false;
   while ((long)(millis() - deadline) < 0) {
     if (pollSerialBridgeResponse()) {

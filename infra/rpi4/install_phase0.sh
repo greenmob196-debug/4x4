@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 INSTALL_DIR="/opt/edge_guard"
 DATA_DIR="/var/lib/edge_guard"
-LINUX_USER="pi"
+LINUX_USER="${LINUX_USER:-${SUDO_USER:-pi}}"
 ENV_FILE="${INSTALL_DIR}/.env"
 
 LEGACY_AP_PASS="EdgeGuard2026!"
@@ -125,6 +125,12 @@ install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/edge-vision.service" /etc/
 if [[ -f "${SCRIPT_DIR}/systemd/edge-serial-bridge.service" ]]; then
   install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/edge-serial-bridge.service" /etc/systemd/system/edge-serial-bridge.service
 fi
+
+for unit in edge-core.service edge-vision.service edge-serial-bridge.service; do
+  if [[ -f "/etc/systemd/system/${unit}" ]]; then
+    sed -i "s/^User=pi$/User=${LINUX_USER}/; s/^Group=pi$/Group=${LINUX_USER}/" "/etc/systemd/system/${unit}"
+  fi
+done
 
 systemctl daemon-reload
 systemctl enable --now wlan0-powersave.service

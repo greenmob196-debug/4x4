@@ -126,6 +126,7 @@ async def active_net_probe_loop(hub: EdgeGuardHub, stop_event: asyncio.Event) ->
 
         if not prev and is_online:
             logger.info("Net Probe: OFFLINE -> ONLINE (trezire instantă worker alert_outbox).")
+            await hub.store.reset_pending_outbox_backoff()
             hub.net_online_event.set()
             await hub.broadcast_state()
         elif prev and not is_online:

@@ -3,19 +3,32 @@
 # Target: Raspberry Pi 4 (OS 64-bit Bookworm, Wayland, ecran 7" 800x480, user pi)
 set -euo pipefail
 
-# Incarca optional variabile din /opt/edge_guard/.env (fara a esua daca lipsesc chei audio)
-if [[ -f /opt/edge_guard/.env ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source /opt/edge_guard/.env
-  set +a
-fi
+# Citeste sigur strict cheile audio din /opt/edge_guard/.env (fara executie shell `source`)
+read_env_key() {
+  local key="$1"
+  local file="/opt/edge_guard/.env"
+  [[ -r "${file}" ]] || return 0
+  local val=""
+  val="$(grep -E "^[[:space:]]*(export[[:space:]]+)?${key}=" "${file}" 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
+  val="${val%$'\r'}"
+  val="${val#"${val%%[![:space:]]*}"}"
+  val="${val%"${val##*[![:space:]]}"}"
+  if [[ ${#val} -ge 2 ]]; then
+    if [[ "${val:0:1}" == '"' && "${val: -1}" == '"' ]] || [[ "${val:0:1}" == "'" && "${val: -1}" == "'" ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+  fi
+  printf '%s' "${val}"
+}
+
+ENV_AUDIO_SINK="$(read_env_key "EDGE_AUDIO_SINK")"
+ENV_AUDIO_VOLUME="$(read_env_key "EDGE_AUDIO_VOLUME")"
 
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8000/health}"
 KIOSK_URL="${KIOSK_URL:-http://127.0.0.1:8000}"
 HEALTH_TIMEOUT_SEC="${HEALTH_TIMEOUT_SEC:-60}"
-AUDIO_SINK_MATCH="${AUDIO_SINK_MATCH:-${EDGE_AUDIO_SINK:-}}"
-AUDIO_VOLUME="${AUDIO_VOLUME:-${EDGE_AUDIO_VOLUME:-0.85}}"
+AUDIO_SINK_MATCH="${AUDIO_SINK_MATCH:-${EDGE_AUDIO_SINK:-${ENV_AUDIO_SINK}}}"
+AUDIO_VOLUME="${AUDIO_VOLUME:-${EDGE_AUDIO_VOLUME:-${ENV_AUDIO_VOLUME:-0.85}}}"
 SCREEN_WIDTH="${SCREEN_WIDTH:-800}"
 SCREEN_HEIGHT="${SCREEN_HEIGHT:-480}"
 

@@ -22,7 +22,7 @@ fi
 
 # 1. Pachete sistem necesare (instaleaza prin apt doar ce lipseste)
 MISSING_APT=()
-for pkg in python3-venv python3-picamera2; do
+for pkg in python3-venv python3-picamera2 python3-opencv python3-numpy nftables iw wireplumber; do
   if ! dpkg -s "${pkg}" >/dev/null 2>&1; then
     MISSING_APT+=("${pkg}")
   fi
@@ -38,7 +38,7 @@ if [[ ${#MISSING_APT[@]} -gt 0 ]]; then
   apt-get update -qq
   apt-get install -y --no-install-recommends "${MISSING_APT[@]}"
 else
-  echo "[deploy] Pachetele apt (python3-venv, python3-picamera2, chromium) sunt deja instalate."
+  echo "[deploy] Pachetele apt necesare (python3-venv, python3-picamera2, python3-opencv, python3-numpy, nftables, iw, wireplumber, chromium) sunt deja instalate."
 fi
 
 # 2. Directoare runtime si stocare locala fallback (/var/lib/edge_guard)
@@ -61,20 +61,16 @@ else
   fi
 fi
 
-# 4. Copiere requirements si instalare dependente Python in venv
-REQ_ARGS=()
-for req_file in requirements.txt requirements-vision.txt; do
-  if [[ -f "${REPO_ROOT}/${req_file}" ]]; then
-    install -o "${LINUX_USER}" -g "${LINUX_USER}" -m 644 "${REPO_ROOT}/${req_file}" "${INSTALL_DIR}/${req_file}"
-    REQ_ARGS+=(-r "${INSTALL_DIR}/${req_file}")
-  else
-    echo "Eroare: lipseste ${REPO_ROOT}/${req_file}." >&2
-    exit 1
-  fi
-done
+# 4. Copiere requirements.txt si instalare dependente Python in venv (opencv/numpy vin din apt)
+if [[ -f "${REPO_ROOT}/requirements.txt" ]]; then
+  install -o "${LINUX_USER}" -g "${LINUX_USER}" -m 644 "${REPO_ROOT}/requirements.txt" "${INSTALL_DIR}/requirements.txt"
+else
+  echo "Eroare: lipseste ${REPO_ROOT}/requirements.txt." >&2
+  exit 1
+fi
 
-echo "[deploy] Instalare/actualizare pachete Python din requirements.txt si requirements-vision.txt..."
-runuser -u "${LINUX_USER}" -- "${VENV_DIR}/bin/pip" install --no-input "${REQ_ARGS[@]}"
+echo "[deploy] Instalare/actualizare pachete Python din requirements.txt (fara requirements-vision.txt pe RPi)..."
+runuser -u "${LINUX_USER}" -- "${VENV_DIR}/bin/pip" install --no-input -r "${INSTALL_DIR}/requirements.txt"
 
 # 5. Copiere cod aplicatie in /opt/edge_guard (owner pi:pi, FARA suprascriere .env)
 echo "[deploy] Copiere cod aplicatie in ${INSTALL_DIR} (fara a atinge .env)..."
