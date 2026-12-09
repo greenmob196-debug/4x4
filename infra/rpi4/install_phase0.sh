@@ -13,6 +13,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 INSTALL_DIR="/opt/edge_guard"
 DATA_DIR="/var/lib/edge_guard"
 LINUX_USER="${LINUX_USER:-${SUDO_USER:-pi}}"
+ENABLE_SERIAL_BRIDGE="${ENABLE_SERIAL_BRIDGE:-true}"
 ENV_FILE="${INSTALL_DIR}/.env"
 
 LEGACY_AP_PASS="EdgeGuard2026!"
@@ -118,7 +119,7 @@ install -o root -g root -m 755 "${SCRIPT_DIR}/99-isolate-wlan0" /etc/NetworkMana
 # 5. Configureaza si ridica Wi-Fi AP prin nmcli
 bash "${SCRIPT_DIR}/setup_ap_nmcli.sh"
 
-# 6. Unitati systemd (edge-serial-bridge.service este instalat dar dezactivat implicit - Plan B USB)
+# 6. Unitati systemd (edge-serial-bridge.service activat implicit pentru legatura USB directa Arduino)
 install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/wlan0-powersave.service" /etc/systemd/system/wlan0-powersave.service
 install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/edge-core.service" /etc/systemd/system/edge-core.service
 install -o root -g root -m 644 "${SCRIPT_DIR}/systemd/edge-vision.service" /etc/systemd/system/edge-vision.service
@@ -135,6 +136,9 @@ done
 systemctl daemon-reload
 systemctl enable --now wlan0-powersave.service
 systemctl enable edge-core.service edge-vision.service
+if [[ "${ENABLE_SERIAL_BRIDGE}" == "true" && -f /etc/systemd/system/edge-serial-bridge.service ]]; then
+  systemctl enable edge-serial-bridge.service
+fi
 
 # 7. Script wrapper Kiosk 7" (800x480, Wayland + wpctl) si autostart labwc + wayfire
 install -o "${LINUX_USER}" -g "${LINUX_USER}" -m 755 "${SCRIPT_DIR}/start_kiosk.sh" "${INSTALL_DIR}/start_kiosk.sh"
@@ -143,7 +147,11 @@ USER_HOME="${USER_HOME:-/home/${LINUX_USER}}"
 configure_wayland_kiosk_autostart "${USER_HOME}" "${INSTALL_DIR}/start_kiosk.sh"
 
 echo "OK: EdgeGuard instalat complet. Verifica secretele din ${ENV_FILE}, apoi ruleaza:"
-echo "  sudo systemctl restart edge-core.service edge-vision.service"
-echo "Pentru Plan B (USB Serial Bridge, dezactivat implicit):"
-echo "  sudo systemctl enable --now edge-serial-bridge.service"
+if [[ "${ENABLE_SERIAL_BRIDGE}" == "true" ]]; then
+  echo "  sudo systemctl restart edge-core.service edge-vision.service edge-serial-bridge.service"
+else
+  echo "  sudo systemctl restart edge-core.service edge-vision.service"
+  echo "Pentru USB Serial Bridge (dezactivat prin ENABLE_SERIAL_BRIDGE=false):"
+  echo "  sudo systemctl enable --now edge-serial-bridge.service"
+fi
 

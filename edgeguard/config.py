@@ -59,6 +59,9 @@ IP_FORWARD_PROC_PATH = Path(
 )
 
 SNAPSHOT_ENDPOINT = os.environ.get("EDGE_SNAPSHOT_URL", "http://127.0.0.1:8001/snapshot")
+VISION_LATEST_FRAME_ENDPOINT = os.environ.get(
+    "EDGE_VISION_FRAME_URL", "http://127.0.0.1:8001/latest.jpg"
+)
 ALLOWED_SNAPSHOT_DIRS = (
     (SSD_MOUNT_POINT / "snapshots").resolve(),
     Path("/var/lib/edge_guard/snapshots").resolve(),
@@ -81,6 +84,11 @@ CONTROL_EXACT_PATHS = frozenset(
         "/api/demo_mode",
         "/api/policy",
         "/api/calibrate_mq",
+        "/api/relay",
+        "/api/rfid/add",
+        "/api/rfid/delete",
+        "/api/vision/frame",
+        "/api/vision/snapshot",
     }
 )
 

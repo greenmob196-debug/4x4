@@ -375,7 +375,8 @@ def create_snapshot_handler(buffer: FrameBuffer) -> type[BaseHTTPRequestHandler]
             self.wfile.write(raw)
 
         def do_GET(self) -> None:  # noqa: N802
-            if self.path == "/health":
+            route = self.path.split("?", 1)[0]
+            if route == "/health":
                 frame, captured_at = buffer.get_copy()
                 self._send_json(
                     200,
@@ -385,6 +386,31 @@ def create_snapshot_handler(buffer: FrameBuffer) -> type[BaseHTTPRequestHandler]
                         "last_frame_at": captured_at,
                     },
                 )
+                return
+            if route == "/latest.jpg":
+                frame, _captured_at = buffer.get_copy()
+                if frame is None:
+                    self._send_json(503, {"ok": False, "error": "Niciun frame disponibil încă în RAM."})
+                    return
+                try:
+                    ok, encoded = cv2.imencode(
+                        ".jpg",
+                        frame,
+                        [int(cv2.IMWRITE_JPEG_QUALITY), 75],
+                    )
+                except cv2.error as exc:
+                    self._send_json(500, {"ok": False, "error": f"Eroare codare JPEG: {exc}"})
+                    return
+                if not ok:
+                    self._send_json(500, {"ok": False, "error": "Codarea JPEG a eșuat."})
+                    return
+                jpg_bytes = encoded.tobytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(jpg_bytes)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(jpg_bytes)
                 return
             self._send_json(404, {"ok": False, "error": "Not found"})
 

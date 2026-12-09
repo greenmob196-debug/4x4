@@ -14,8 +14,10 @@ Include reconectare automata la deconectarea/reconectarea cablului USB.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import logging
+import math
 import os
 import signal
 import sys
@@ -23,8 +25,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 try:
     import serial  # type: ignore
@@ -262,6 +265,72 @@ class TelemetryForwarder:
             return None
 
 
+@dataclass
+class SerialBridgeState:
+    """Păstrează starea ultimei comenzi de releu a Hub-ului pentru anti-clobbering."""
+
+    last_hub_relay: Optional[bool] = None
+
+
+def resolve_serial_port(preferred_port: str) -> Optional[str]:
+    """Returnează preferred_port dacă există, altfel primul /dev/ttyACM* sau /dev/ttyUSB* disponibil."""
+    if preferred_port and os.path.exists(preferred_port):
+        return preferred_port
+    candidates = sorted(glob.glob("/dev/ttyACM*") + glob.glob("/dev/ttyUSB*"))
+    return candidates[0] if candidates else None
+
+
+def _to_optional_float(value: Any) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def normalize_serial_payload(
+    payload: dict[str, Any],
+) -> tuple[dict[str, Any], Literal["legacy_usb", "node_mega"]]:
+    """Auto-detectează formatul JSON de pe Serial și traduce protocolul firmware-ului testat fizic."""
+    if "gas" in payload and "gas_raw" not in payload:
+        try:
+            gas_val = int(round(float(payload.get("gas", 0))))
+        except (TypeError, ValueError):
+            gas_val = 0
+        gas_val = max(0, min(1023, gas_val))
+
+        raw_rfid = payload.get("rfid")
+        rfid_uid: Optional[str] = None
+        if isinstance(raw_rfid, str):
+            cleaned_rfid = raw_rfid.strip().upper()
+            if cleaned_rfid:
+                rfid_uid = cleaned_rfid
+
+        translated: dict[str, Any] = {
+            "gas_raw": gas_val,
+            "mq_warming_up": bool(payload.get("warmup", False)),
+            "pir": bool(payload.get("motion", 0)),
+            "rfid_uid": rfid_uid,
+            "temp_c": _to_optional_float(payload.get("temp")),
+            "hum_pct": _to_optional_float(payload.get("hum")),
+            "hw_relay": (
+                bool(payload["relay"])
+                if "relay" in payload and payload["relay"] is not None
+                else None
+            ),
+            "hw_gas_alarm": (
+                bool(payload["gas_alarm"])
+                if "gas_alarm" in payload and payload["gas_alarm"] is not None
+                else None
+            ),
+        }
+        return translated, "legacy_usb"
+
+    return payload, "node_mega"
+
+
 def _open_serial_port(port: str, baud: int) -> Any:
     if serial is None:
         raise RuntimeError(
@@ -279,8 +348,12 @@ def _open_serial_port(port: str, baud: int) -> Any:
     return ser
 
 
-def process_serial_line(raw_line: bytes, forwarder: TelemetryForwarder) -> Optional[bytes]:
-    """Parseaza o linie primita pe Serial, o trimite la Hub si intoarce RELAY:1/0\\n sau None."""
+def process_serial_line(
+    raw_line: bytes,
+    forwarder: TelemetryForwarder,
+    state: Optional[SerialBridgeState] = None,
+) -> Optional[bytes]:
+    """Parseaza o linie primita pe Serial, traduce protocolul, trimite la Hub si intoarce comanda Serial."""
     if not raw_line:
         return None
 
@@ -288,7 +361,7 @@ def process_serial_line(raw_line: bytes, forwarder: TelemetryForwarder) -> Optio
     if not line:
         return None
 
-    # Liniile de diagnostic din node_mega.ino incep cu '#'
+    # Liniile de diagnostic din Arduino incep cu '#'
     if line.startswith("#"):
         logger.debug("MEGA: %s", line)
         return None
@@ -307,11 +380,32 @@ def process_serial_line(raw_line: bytes, forwarder: TelemetryForwarder) -> Optio
         logger.warning("Payload JSON nu este obiect: %s", line[:140])
         return None
 
-    response = forwarder.post(payload)
+    normalized, protocol = normalize_serial_payload(payload)
+    response = forwarder.post(normalized)
     if response is None:
         return None
 
-    return b"RELAY:1\n" if bool(response.get("relay")) else b"RELAY:0\n"
+    if protocol == "node_mega":
+        return b"RELAY:1\n" if bool(response.get("relay")) else b"RELAY:0\n"
+
+    # Protocol firmware fizic neatins (anti-clobbering pentru timerele UNLOCK:ms / HOLD_OPEN)
+    relay_cmd_raw = response.get("relay_cmd")
+    current_relay = bool(response.get("relay"))
+    prev_relay = state.last_hub_relay if state is not None else None
+    if state is not None:
+        state.last_hub_relay = current_relay
+
+    if isinstance(relay_cmd_raw, str) and relay_cmd_raw.strip():
+        clean_cmd = relay_cmd_raw.strip().splitlines()[0]
+        return f"{clean_cmd}\n".encode("utf-8")
+
+    if prev_relay is None:
+        return b"RELAY_ON\n" if current_relay else None
+
+    if current_relay != prev_relay:
+        return b"RELAY_ON\n" if current_relay else b"RELAY_OFF\n"
+
+    return None
 
 
 def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
@@ -323,14 +417,16 @@ def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
         return 1
 
     forwarder = TelemetryForwarder(hub_url, api_key)
+    bridge_state = SerialBridgeState()
     waiting_logged = False
 
     try:
         while not _stop_requested:
-            if not os.path.exists(port):
+            active_port = resolve_serial_port(port)
+            if active_port is None:
                 if not waiting_logged:
                     logger.warning(
-                        "Portul %s nu este prezent. Astept conectarea cablului USB...",
+                        "Portul %s (si /dev/ttyACM*, /dev/ttyUSB*) nu este prezent. Astept conectarea cablului USB...",
                         port,
                     )
                     waiting_logged = True
@@ -339,17 +435,17 @@ def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
 
             ser: Optional[Any] = None
             try:
-                ser = _open_serial_port(port, baud)
+                ser = _open_serial_port(active_port, baud)
                 waiting_logged = False
-                logger.info("Conectat la %s @ %d baud -> %s", port, baud, hub_url)
+                logger.info("Conectat la %s @ %d baud -> %s", active_port, baud, hub_url)
 
                 while not _stop_requested:
                     # Detecteaza rapid scoaterea cablului USB chiar daca readline() face timeout
-                    if not os.path.exists(port):
-                        raise SerialException(f"Dispozitivul {port} a disparut (cablu deconectat).")
+                    if not os.path.exists(active_port):
+                        raise SerialException(f"Dispozitivul {active_port} a disparut (cablu deconectat).")
 
                     raw_line = ser.readline()
-                    relay_cmd = process_serial_line(raw_line, forwarder)
+                    relay_cmd = process_serial_line(raw_line, forwarder, bridge_state)
                     if relay_cmd is not None:
                         ser.write(relay_cmd)
                         ser.flush()
@@ -358,7 +454,7 @@ def run_bridge(port: str, baud: int, hub_url: str, api_key: str) -> int:
                 if not _stop_requested:
                     logger.warning(
                         "Conexiune Serial intrerupta pe %s (%s). Reconectare in %.1fs...",
-                        port,
+                        active_port,
                         exc,
                         RECONNECT_DELAY_SEC,
                     )

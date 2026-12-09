@@ -282,6 +282,21 @@
       border-color: #ea580c;
     }
 
+    .card.card-tap {
+      cursor: pointer;
+      transition: transform 80ms ease, border-color 120ms ease;
+    }
+
+    .card.card-tap:active {
+      transform: scale(0.98);
+      border-color: #60a5fa;
+    }
+
+    .tap-hint {
+      color: #60a5fa;
+      font-weight: 800;
+    }
+
     .card-label {
       font-size: 12px;
       font-weight: 800;
@@ -478,6 +493,234 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
+    /* Compact Touch Modals (fit strictly inside 800x480, all buttons >= 48px) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(2, 6, 23, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    .modal-panel {
+      width: 100%;
+      max-width: 720px;
+      max-height: 452px;
+      background: #0f172a;
+      border: 2px solid #3b82f6;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      flex-shrink: 0;
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 900;
+      color: #ffffff;
+    }
+
+    .modal-sub {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn-close {
+      min-height: 48px;
+      padding: 0 18px;
+      background: var(--surface-alt);
+      color: #ffffff;
+      font-size: 14px;
+    }
+
+    .relay-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .btn-relay-action {
+      min-height: 68px;
+      font-size: 16px;
+      font-weight: 900;
+      color: #ffffff;
+      background: var(--surface-alt);
+      border-color: #3b82f6;
+    }
+
+    .btn-relay-unlock {
+      background: #15803d;
+      border-color: #22c55e;
+    }
+
+    .btn-relay-hold {
+      background: #b45309;
+      border-color: #f59e0b;
+    }
+
+    .btn-relay-lock {
+      background: #b91c1c;
+      border-color: #ef4444;
+    }
+
+    .rfid-unknown-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .rfid-unknown-box.has-uid {
+      border-color: #f59e0b;
+      background: #2b1a09;
+    }
+
+    .rfid-enroll-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .btn-enroll {
+      min-height: 48px;
+      font-size: 13px;
+      font-weight: 800;
+      background: #1d4ed8;
+      border-color: #60a5fa;
+      color: #ffffff;
+    }
+
+    .btn-enroll:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .rfid-list {
+      flex: 1;
+      min-height: 0;
+      max-height: 175px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .rfid-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+
+    .rfid-row-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .rfid-row-uid {
+      font-family: "DejaVu Sans Mono", ui-monospace, monospace;
+      font-size: 13px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .rfid-row-meta {
+      font-size: 12px;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn-revoke {
+      min-height: 48px;
+      padding: 0 14px;
+      background: #991b1b;
+      border-color: #ef4444;
+      color: #ffffff;
+      font-size: 13px;
+    }
+
+    .rfid-source-tag {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--muted);
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    .vision-preview-box {
+      position: relative;
+      width: 100%;
+      height: 280px;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .vision-preview-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .vision-preview-fallback {
+      position: absolute;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      text-align: center;
+      padding: 12px;
+    }
+
+    .btn-snapshot {
+      min-height: 48px;
+      padding: 0 16px;
+      background: #1d4ed8;
+      border-color: #60a5fa;
+      color: #ffffff;
+      font-size: 14px;
+    }
   </style>
 </head>
 <body>
@@ -521,9 +764,9 @@
 
         <!-- Card 2: DHT11 -->
         <article class="card">
-          <div class="card-label"><span>DHT11 Temp</span><span>°C</span></div>
+          <div class="card-label"><span>DHT11</span><span id="dhtHumBadge">--% RH</span></div>
           <div id="dhtValue" class="card-value">--.-°C</div>
-          <div id="dhtSub" class="card-sub">Așteptare citire</div>
+          <div id="dhtSub" class="card-sub">Umiditate: --%</div>
         </article>
 
         <!-- Card 3: PIR -->
@@ -534,22 +777,22 @@
         </article>
 
         <!-- Card 4: RFID -->
-        <article class="card">
-          <div class="card-label"><span>RFID</span><span>CareLedger</span></div>
+        <article id="cardRfid" class="card card-tap" role="button" tabindex="0" aria-label="Gestionare carduri RFID">
+          <div class="card-label"><span>RFID</span><span id="rfidHint" class="tap-hint">Carduri</span></div>
           <div id="rfidRole" class="card-value md">FĂRĂ SCAN</div>
           <div id="rfidUid" class="card-sub">UID: --</div>
         </article>
 
         <!-- Card 5: Releu -->
-        <article id="cardRelay" class="card">
-          <div class="card-label"><span>Releu 1 Ch</span><span>D6</span></div>
+        <article id="cardRelay" class="card card-tap" role="button" tabindex="0" aria-label="Control releu și ușă">
+          <div class="card-label"><span>Releu / Ușă</span><span class="tap-hint">Control</span></div>
           <div id="relayValue" class="card-value val-ok">OFF</div>
           <div id="relaySub" class="card-sub">Sursă: AUTO</div>
         </article>
 
         <!-- Card 6: Vision ROI -->
-        <article id="cardVision" class="card">
-          <div class="card-label"><span>Vision ROI</span><span id="visionConf">0%</span></div>
+        <article id="cardVision" class="card card-tap" role="button" tabindex="0" aria-label="Preview local cameră">
+          <div class="card-label"><span>Vision ROI</span><span id="visionConf" class="tap-hint">0% · Live</span></div>
           <div id="visionValue" class="card-value md">LIBER</div>
           <div id="visionSub" class="card-sub">Mișcare ROI: NU</div>
         </article>
@@ -582,6 +825,67 @@
     </footer>
   </div>
 
+  <!-- Modal 1: Control Releu / Ușă -->
+  <div id="modalRelay" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Control Releu și Ușă">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Control Releu / Ușă</div>
+          <div id="modalRelayStatus" class="modal-sub">Stare curentă: OFF</div>
+        </div>
+        <button id="btnCloseRelay" type="button" class="btn-close">Închide</button>
+      </div>
+      <div class="relay-grid">
+        <button id="btnUnlock10" type="button" class="btn-relay-action btn-relay-unlock">UNLOCK 10s</button>
+        <button id="btnUnlock25" type="button" class="btn-relay-action btn-relay-unlock">UNLOCK 25s</button>
+        <button id="btnHoldOpen" type="button" class="btn-relay-action btn-relay-hold">HOLD OPEN</button>
+        <button id="btnLockNow" type="button" class="btn-relay-action btn-relay-lock">LOCK NOW</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Carduri RFID (Înrolare Live + Revocare) -->
+  <div id="modalRfid" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Carduri RFID">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Carduri RFID autorizate</div>
+          <div id="modalRfidCount" class="modal-sub">0 carduri înregistrate</div>
+        </div>
+        <button id="btnCloseRfid" type="button" class="btn-close">Închide</button>
+      </div>
+      <div id="rfidUnknownBox" class="rfid-unknown-box">
+        <div id="rfidUnknownText" class="modal-sub">Scanează un card necunoscut pentru înrolare rapidă.</div>
+        <div class="rfid-enroll-row">
+          <button id="btnEnrollParent" type="button" class="btn-enroll" disabled>+ Părinte</button>
+          <button id="btnEnrollCaregiver" type="button" class="btn-enroll" disabled>+ Îngrijitor</button>
+          <button id="btnEnrollSenior" type="button" class="btn-enroll" disabled>+ Senior</button>
+        </div>
+      </div>
+      <div id="rfidCardsList" class="rfid-list"></div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Preview Local Cameră (RAM-only, 0% Cloud) -->
+  <div id="modalVision" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Preview local cameră">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Preview Local Cameră (RAM · 0% Cloud)</div>
+          <div id="visionModalStatus" class="modal-sub">Pornire flux local 2 FPS...</div>
+        </div>
+        <div class="modal-footer">
+          <button id="btnVisionSnapshot" type="button" class="btn-snapshot">Snapshot acum</button>
+          <button id="btnCloseVision" type="button" class="btn-close">Închide</button>
+        </div>
+      </div>
+      <div class="vision-preview-box">
+        <img id="visionPreviewImg" class="vision-preview-img hidden" alt="Preview local cameră EdgeGuard" />
+        <div id="visionPreviewFallback" class="vision-preview-fallback">Așteptare cadru local de la vision.py (:8001)...</div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
       'use strict';
@@ -596,6 +900,8 @@
         last_hb_client_ms: null,
         last_node_sec: null,
         node_status: 'offline',
+        last_unknown_rfid: null,
+        rfid_cards: [],
         ws_connected: false
       };
 
@@ -613,11 +919,14 @@
         mqThresh: document.getElementById('mqThresh'),
         mqValue: document.getElementById('mqValue'),
         dhtValue: document.getElementById('dhtValue'),
+        dhtHumBadge: document.getElementById('dhtHumBadge'),
         dhtSub: document.getElementById('dhtSub'),
         cardPir: document.getElementById('cardPir'),
         pirInact: document.getElementById('pirInact'),
         pirValue: document.getElementById('pirValue'),
         pirSub: document.getElementById('pirSub'),
+        cardRfid: document.getElementById('cardRfid'),
+        rfidHint: document.getElementById('rfidHint'),
         rfidRole: document.getElementById('rfidRole'),
         rfidUid: document.getElementById('rfidUid'),
         cardRelay: document.getElementById('cardRelay'),
@@ -634,7 +943,29 @@
         btnCalibrate: document.getElementById('btnCalibrate'),
         btnDemo: document.getElementById('btnDemo'),
         btnPrivacy: document.getElementById('btnPrivacy'),
-        profButtons: document.querySelectorAll('[data-profile]')
+        profButtons: document.querySelectorAll('[data-profile]'),
+        modalRelay: document.getElementById('modalRelay'),
+        modalRelayStatus: document.getElementById('modalRelayStatus'),
+        btnCloseRelay: document.getElementById('btnCloseRelay'),
+        btnUnlock10: document.getElementById('btnUnlock10'),
+        btnUnlock25: document.getElementById('btnUnlock25'),
+        btnHoldOpen: document.getElementById('btnHoldOpen'),
+        btnLockNow: document.getElementById('btnLockNow'),
+        modalRfid: document.getElementById('modalRfid'),
+        modalRfidCount: document.getElementById('modalRfidCount'),
+        btnCloseRfid: document.getElementById('btnCloseRfid'),
+        rfidUnknownBox: document.getElementById('rfidUnknownBox'),
+        rfidUnknownText: document.getElementById('rfidUnknownText'),
+        btnEnrollParent: document.getElementById('btnEnrollParent'),
+        btnEnrollCaregiver: document.getElementById('btnEnrollCaregiver'),
+        btnEnrollSenior: document.getElementById('btnEnrollSenior'),
+        rfidCardsList: document.getElementById('rfidCardsList'),
+        modalVision: document.getElementById('modalVision'),
+        visionModalStatus: document.getElementById('visionModalStatus'),
+        visionPreviewImg: document.getElementById('visionPreviewImg'),
+        visionPreviewFallback: document.getElementById('visionPreviewFallback'),
+        btnVisionSnapshot: document.getElementById('btnVisionSnapshot'),
+        btnCloseVision: document.getElementById('btnCloseVision')
       };
 
       var toastTimer = null;
@@ -832,11 +1163,15 @@
         el.cardMq.classList.toggle('card-danger', gasDanger);
         el.mqValue.className = 'card-value ' + (gasDanger ? 'val-crit' : warmingUp ? 'val-warn' : '');
 
-        if (typeof sensors.temp_c === 'number') {
-          el.dhtValue.textContent = sensors.temp_c.toFixed(1) + '°C';
+        var hasTemp = typeof sensors.temp_c === 'number';
+        var hasHum = typeof sensors.hum_pct === 'number';
+        el.dhtValue.textContent = hasTemp ? sensors.temp_c.toFixed(1) + '°C' : '--.-°C';
+        el.dhtHumBadge.textContent = hasHum ? Math.round(sensors.hum_pct) + '% RH' : '--% RH';
+        if (hasHum) {
+          el.dhtSub.textContent = 'Umiditate: ' + Math.round(sensors.hum_pct) + '%';
+        } else if (hasTemp) {
           el.dhtSub.textContent = 'Senzor DHT11 activ';
         } else {
-          el.dhtValue.textContent = '--.-°C';
           el.dhtSub.textContent = 'Fără citire DHT11';
         }
 
@@ -845,23 +1180,36 @@
         el.pirValue.className = 'card-value md ' + (pirActive ? 'val-warn' : 'val-ok');
         el.cardPir.classList.toggle('card-warn', pirActive);
 
+        state.last_unknown_rfid = data.last_unknown_rfid || null;
+        state.rfid_cards = Array.isArray(data.rfid_cards) ? data.rfid_cards : [];
         el.rfidRole.textContent = formatRoleLabel(sensors.rfid_role);
-        el.rfidUid.textContent = 'UID: ' + (sensors.rfid_uid || '--');
+        el.rfidUid.textContent = state.last_unknown_rfid
+          ? 'NOU: ' + state.last_unknown_rfid
+          : 'UID: ' + (sensors.rfid_uid || '--');
+        el.cardRfid.classList.toggle('card-warn', Boolean(state.last_unknown_rfid));
+        el.rfidHint.textContent = state.last_unknown_rfid ? 'Înrolează!' : 'Carduri';
+        renderRfidModal();
 
         // 4. Relay
         var relay = data.relay || {};
         var relayOn = Boolean(relay.active);
-        el.relayValue.textContent = relayOn ? 'ON' : 'OFF';
-        el.relayValue.className = 'card-value ' + (relayOn ? 'val-crit' : 'val-ok');
-        el.cardRelay.classList.toggle('card-danger', relayOn);
-        el.relaySub.textContent = 'Sursă: ' + String(relay.source || 'auto').toUpperCase();
+        var hwGasAlarm = Boolean(relay.hw_gas_alarm);
+        el.relayValue.textContent = hwGasAlarm ? 'FAIL-SAFE' : relayOn ? 'ON' : 'OFF';
+        el.relayValue.className = 'card-value ' + (hwGasAlarm ? 'md val-crit' : relayOn ? 'val-crit' : 'val-ok');
+        el.cardRelay.classList.toggle('card-danger', relayOn || hwGasAlarm);
+        var relaySrc = String(relay.source || 'auto').toUpperCase();
+        el.relaySub.textContent = relay.pending_cmd
+          ? 'Cmd: ' + relay.pending_cmd
+          : 'Sursă: ' + relaySrc;
+        el.modalRelayStatus.textContent =
+          'Stare: ' + (hwGasAlarm ? 'FAIL-SAFE GAZ' : relayOn ? 'ON' : 'OFF') + ' · Sursă: ' + relaySrc;
 
         // 5. Vision ROI
         var vision = sensors.vision || {};
         var person = Boolean(vision.person_present);
         var motion = Boolean(vision.motion_in_roi);
         var confPct = Math.round(Number(vision.confidence || 0) * 100);
-        el.visionConf.textContent = confPct + '%';
+        el.visionConf.textContent = confPct + '% · Live';
         el.visionValue.textContent = person ? 'PREZENT' : 'LIBER';
         el.visionValue.className = 'card-value md ' + (person && motion ? 'val-warn' : '');
         el.visionSub.textContent = 'Mișcare ROI: ' + (motion ? 'DA' : 'NU');
@@ -1021,6 +1369,197 @@
           { alert_media_policy: nextPolicy },
           nextPolicy === 'metadata_only' ? 'Metadata Only' : 'Include Snapshot'
         );
+      });
+
+      /* =====================================================================
+       * Touch Modals: Releu/Ușă, Carduri RFID, Preview Local Cameră
+       * =================================================================== */
+      var visionPollTimer = null;
+      var visionFrameInFlight = false;
+
+      function stopVisionPreview() {
+        if (visionPollTimer) {
+          clearInterval(visionPollTimer);
+          visionPollTimer = null;
+        }
+        visionFrameInFlight = false;
+        el.visionPreviewImg.classList.add('hidden');
+        el.visionPreviewImg.removeAttribute('src');
+        el.visionPreviewFallback.classList.remove('hidden');
+      }
+
+      function closeAllModals() {
+        el.modalRelay.classList.add('hidden');
+        el.modalRfid.classList.add('hidden');
+        el.modalVision.classList.add('hidden');
+        stopVisionPreview();
+      }
+
+      function fetchVisionFrameOnce() {
+        if (visionFrameInFlight || el.modalVision.classList.contains('hidden')) return;
+        visionFrameInFlight = true;
+        var nextSrc = '/api/vision/frame?t=' + Date.now();
+        var probe = new Image();
+        probe.onload = function () {
+          visionFrameInFlight = false;
+          if (el.modalVision.classList.contains('hidden')) return;
+          el.visionPreviewImg.src = nextSrc;
+          el.visionPreviewImg.classList.remove('hidden');
+          el.visionPreviewFallback.classList.add('hidden');
+          el.visionModalStatus.textContent = 'Live local (2 FPS · RAM-only)';
+        };
+        probe.onerror = function () {
+          visionFrameInFlight = false;
+          if (el.modalVision.classList.contains('hidden')) return;
+          el.visionPreviewImg.classList.add('hidden');
+          el.visionPreviewFallback.classList.remove('hidden');
+          el.visionPreviewFallback.textContent = 'Cadru cameră indisponibil momentan (vision.py :8001).';
+          el.visionModalStatus.textContent = 'Așteptare serviciu cameră...';
+        };
+        probe.src = nextSrc;
+      }
+
+      function openVisionModal() {
+        closeAllModals();
+        el.modalVision.classList.remove('hidden');
+        el.visionModalStatus.textContent = 'Conectare preview local...';
+        fetchVisionFrameOnce();
+        visionPollTimer = setInterval(fetchVisionFrameOnce, 500);
+      }
+
+      function renderRfidModal() {
+        var unknownUid = state.last_unknown_rfid;
+        el.rfidUnknownBox.classList.toggle('has-uid', Boolean(unknownUid));
+        el.rfidUnknownText.textContent = unknownUid
+          ? 'Ultimul card necunoscut: ' + unknownUid + ' — alege rolul:'
+          : 'Scanează un card necunoscut pe cititorul RFID pentru înrolare rapidă.';
+        el.btnEnrollParent.disabled = !unknownUid;
+        el.btnEnrollCaregiver.disabled = !unknownUid;
+        el.btnEnrollSenior.disabled = !unknownUid;
+
+        var cards = state.rfid_cards || [];
+        el.modalRfidCount.textContent = cards.length + ' carduri autorizate';
+        while (el.rfidCardsList.firstChild) {
+          el.rfidCardsList.removeChild(el.rfidCardsList.firstChild);
+        }
+        if (cards.length === 0) {
+          var empty = document.createElement('div');
+          empty.className = 'events-empty';
+          empty.textContent = 'Niciun card autorizat încă.';
+          el.rfidCardsList.appendChild(empty);
+          return;
+        }
+        for (var idx = 0; idx < cards.length; idx++) {
+          var c = cards[idx];
+          var row = document.createElement('div');
+          row.className = 'rfid-row';
+
+          var info = document.createElement('div');
+          info.className = 'rfid-row-info';
+
+          var uidEl = document.createElement('div');
+          uidEl.className = 'rfid-row-uid';
+          uidEl.textContent = c.uid;
+
+          var metaEl = document.createElement('div');
+          metaEl.className = 'rfid-row-meta';
+          metaEl.textContent = (c.label || '') + ' · ' + formatRoleLabel(c.role);
+
+          info.appendChild(uidEl);
+          info.appendChild(metaEl);
+          row.appendChild(info);
+
+          if (c.source === 'db') {
+            var revBtn = document.createElement('button');
+            revBtn.type = 'button';
+            revBtn.className = 'btn-revoke';
+            revBtn.textContent = 'Revocă';
+            (function (targetUid) {
+              revBtn.addEventListener('click', function () {
+                postControl('/api/rfid/delete', { uid: targetUid }, 'Revocat: ' + targetUid);
+              });
+            })(c.uid);
+            row.appendChild(revBtn);
+          } else {
+            var srcTag = document.createElement('span');
+            srcTag.className = 'rfid-source-tag';
+            srcTag.textContent = 'PROFIL';
+            row.appendChild(srcTag);
+          }
+
+          el.rfidCardsList.appendChild(row);
+        }
+      }
+
+      function enrollUnknown(role, prefix) {
+        var uid = state.last_unknown_rfid;
+        if (!uid) return;
+        var label = prefix + ' ' + uid.slice(-4);
+        postControl('/api/rfid/add', { uid: uid, label: label, role: role }, 'Înrolat: ' + uid);
+      }
+
+      function bindCardOpen(cardEl, openFn) {
+        cardEl.addEventListener('click', openFn);
+        cardEl.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            openFn();
+          }
+        });
+      }
+
+      bindCardOpen(el.cardRelay, function () {
+        closeAllModals();
+        el.modalRelay.classList.remove('hidden');
+      });
+
+      bindCardOpen(el.cardRfid, function () {
+        closeAllModals();
+        renderRfidModal();
+        el.modalRfid.classList.remove('hidden');
+      });
+
+      bindCardOpen(el.cardVision, openVisionModal);
+
+      el.btnCloseRelay.addEventListener('click', closeAllModals);
+      el.btnCloseRfid.addEventListener('click', closeAllModals);
+      el.btnCloseVision.addEventListener('click', closeAllModals);
+
+      el.modalRelay.addEventListener('click', function (ev) {
+        if (ev.target === el.modalRelay) closeAllModals();
+      });
+      el.modalRfid.addEventListener('click', function (ev) {
+        if (ev.target === el.modalRfid) closeAllModals();
+      });
+      el.modalVision.addEventListener('click', function (ev) {
+        if (ev.target === el.modalVision) closeAllModals();
+      });
+
+      el.btnUnlock10.addEventListener('click', function () {
+        postControl('/api/relay', { action: 'UNLOCK', duration_ms: 10000 }, 'UNLOCK 10s trimis');
+      });
+      el.btnUnlock25.addEventListener('click', function () {
+        postControl('/api/relay', { action: 'UNLOCK', duration_ms: 25000 }, 'UNLOCK 25s trimis');
+      });
+      el.btnHoldOpen.addEventListener('click', function () {
+        postControl('/api/relay', { action: 'HOLD_OPEN' }, 'HOLD OPEN trimis');
+      });
+      el.btnLockNow.addEventListener('click', function () {
+        postControl('/api/relay', { action: 'LOCK' }, 'LOCK NOW trimis');
+      });
+
+      el.btnEnrollParent.addEventListener('click', function () {
+        enrollUnknown('parent', 'Părinte');
+      });
+      el.btnEnrollCaregiver.addEventListener('click', function () {
+        enrollUnknown('caregiver', 'Îngrijitor');
+      });
+      el.btnEnrollSenior.addEventListener('click', function () {
+        enrollUnknown('senior', 'Senior');
+      });
+
+      el.btnVisionSnapshot.addEventListener('click', function () {
+        postControl('/api/vision/snapshot', {}, 'Snapshot salvat local');
       });
 
       /* =====================================================================

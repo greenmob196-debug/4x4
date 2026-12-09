@@ -15,12 +15,16 @@ class TelemetryIn(BaseModel):
     pir: bool
     rfid_uid: str | None = Field(default=None, pattern=r"^[0-9A-Fa-f]{8,14}$")
     temp_c: float | None = Field(default=None, ge=-20.0, le=80.0)
+    hum_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    hw_relay: bool | None = None
+    hw_gas_alarm: bool | None = None
 
 
 class TelemetryOut(BaseModel):
     ok: Literal[True] = True
     alarm: bool
     relay: bool
+    relay_cmd: str | None = None
 
 
 class VisionIn(BaseModel):
@@ -63,3 +67,24 @@ class CalibrateMqIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     force: bool = False
+
+
+class RelayControlIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["UNLOCK", "HOLD_OPEN", "LOCK"]
+    duration_ms: int = Field(default=10000, ge=1000, le=60000)
+
+
+class RfidCardAddIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uid: str = Field(..., pattern=r"^[0-9A-Fa-f]{8,14}$")
+    label: str = Field(..., min_length=1, max_length=64)
+    role: Literal["parent", "caregiver", "senior"]
+
+
+class RfidCardDeleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uid: str = Field(..., pattern=r"^[0-9A-Fa-f]{8,14}$")

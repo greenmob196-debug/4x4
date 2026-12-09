@@ -69,6 +69,9 @@ class EdgeGuardHub:
             "rfid_uid": None,
             "rfid_role": None,
             "temp_c": None,
+            "hum_pct": None,
+            "hw_relay": None,
+            "hw_gas_alarm": False,
             "vision": {
                 "person_present": False,
                 "motion_in_roi": False,
@@ -87,6 +90,8 @@ class EdgeGuardHub:
         self.relay_active: bool = False
         self.relay_source: Literal["auto", "manual", "fail_safe"] = "auto"
         self.relay_updated_at: str = utc_now_iso()
+        self.pending_relay_cmd: str | None = None
+        self.last_unknown_rfid: str | None = None
 
         # Timere monotonice (exclusiv time.monotonic())
         now_mono = time.monotonic()
@@ -415,10 +420,19 @@ class EdgeGuardHub:
     async def _handle_rfid_careledger(self, uid_raw: str, now_mono: float) -> str:
         uid = uid_raw.upper()
         last_scan = self.last_rfid_seen_mono.get(uid)
+
+        # Rezolvă rolul din SQLite (rfid_cards) prioritar, apoi fallback la profiles.json
+        db_card = await self.store.get_rfid_card(uid)
         rfid_roles: dict[str, Any] = self.profiles_doc.get("rfid_roles", {})
-        entry = rfid_roles.get(uid)
-        role = entry["role"] if entry else "unknown"
-        label = entry["label"] if entry else "Card Necunoscut"
+        entry: dict[str, Any] | None = db_card if db_card is not None else rfid_roles.get(uid)
+        role = str(entry["role"]) if entry else "unknown"
+        label = str(entry["label"]) if entry else "Card Necunoscut"
+
+        if entry:
+            if self.last_unknown_rfid == uid:
+                self.last_unknown_rfid = None
+        else:
+            self.last_unknown_rfid = uid
 
         # Actualizează fereastra RFID autorizată pentru regulile PIR/Vision
         pir_allowed = self.current_profile_rules()["pir_requires_rfid_window_sec"].get(
@@ -433,6 +447,8 @@ class EdgeGuardHub:
         self.last_rfid_seen_mono[uid] = now_mono
 
         if entry:
+            # Card autorizat -> comandă one-shot UNLOCK:10000 către Arduino (fără a afecta CareLedger)
+            self.pending_relay_cmd = "UNLOCK:10000"
             if uid in self.careledger_active_sessions:
                 started = self.careledger_active_sessions.pop(uid)
                 duration_s = int(max(0.0, now_mono - started["started_mono"]))
@@ -509,6 +525,13 @@ class EdgeGuardHub:
         self.sensors["rfid_uid"] = payload.rfid_uid.upper() if payload.rfid_uid else None
         self.sensors["rfid_role"] = rfid_role
         self.sensors["temp_c"] = payload.temp_c
+        self.sensors["hum_pct"] = payload.hum_pct
+        self.sensors["hw_relay"] = payload.hw_relay
+        hw_gas_alarm = bool(payload.hw_gas_alarm) if payload.hw_gas_alarm is not None else False
+        self.sensors["hw_gas_alarm"] = hw_gas_alarm
+        if hw_gas_alarm and self.relay_source != "fail_safe":
+            self.relay_source = "fail_safe"
+            self.relay_updated_at = now_iso
 
         rules = self.current_profile_rules()
 
@@ -564,8 +587,15 @@ class EdgeGuardHub:
                         request_snapshot=True,
                     )
 
+        relay_cmd = self.pending_relay_cmd
+        self.pending_relay_cmd = None
         await self.broadcast_state()
-        return TelemetryOut(ok=True, alarm=self.alarm_active, relay=self.relay_active)
+        return TelemetryOut(
+            ok=True,
+            alarm=self.alarm_active,
+            relay=self.relay_active,
+            relay_cmd=relay_cmd,
+        )
 
     async def process_vision(self, payload: VisionIn) -> VisionOut:
         now_mono = time.monotonic()
@@ -706,11 +736,109 @@ class EdgeGuardHub:
             "gas_threshold": new_threshold,
         }
 
+    async def control_relay(
+        self,
+        action: Literal["UNLOCK", "HOLD_OPEN", "LOCK"],
+        duration_ms: int = 10000,
+    ) -> dict[str, Any]:
+        if action == "UNLOCK":
+            cmd = f"UNLOCK:{int(duration_ms)}"
+        elif action == "HOLD_OPEN":
+            cmd = "HOLD_OPEN"
+        else:
+            cmd = "LOCK"
+            self.relay_active = False
+
+        self.pending_relay_cmd = cmd
+        self.relay_source = "manual"
+        self.relay_updated_at = utc_now_iso()
+
+        await self.store.insert_event(
+            rule="relay_manual",
+            severity="info",
+            message=f"Comandă manuală releu/ușă: {cmd}",
+            acknowledged=True,
+            details={"action": action, "duration_ms": duration_ms, "relay_cmd": cmd},
+        )
+        await self.broadcast_state()
+        return {
+            "ok": True,
+            "action": action,
+            "relay_cmd": cmd,
+            "relay": self.relay_active,
+        }
+
+    async def add_rfid_card(
+        self,
+        uid_raw: str,
+        label: str,
+        role: Literal["parent", "caregiver", "senior"],
+    ) -> dict[str, Any]:
+        uid = uid_raw.strip().upper()
+        card = await self.store.upsert_rfid_card(uid, label, role)
+        if self.last_unknown_rfid == uid:
+            self.last_unknown_rfid = None
+        await self.store.insert_event(
+            rule="rfid_enrolled",
+            severity="info",
+            message=f"Card RFID înrolat: {card['label']} ({card['role']}, UID {uid})",
+            acknowledged=True,
+            details=card,
+        )
+        await self.broadcast_state()
+        return {"ok": True, "card": card}
+
+    async def delete_rfid_card(self, uid_raw: str) -> dict[str, Any]:
+        uid = uid_raw.strip().upper()
+        deleted = await self.store.delete_rfid_card(uid)
+        if deleted:
+            await self.store.insert_event(
+                rule="rfid_revoked",
+                severity="info",
+                message=f"Card RFID revocat din SQLite: UID {uid}",
+                acknowledged=True,
+                details={"uid": uid},
+            )
+            await self.broadcast_state()
+        return {"ok": True, "uid": uid, "deleted": deleted}
+
+    def _merge_rfid_cards(self, db_cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        merged: list[dict[str, Any]] = []
+        seen_uids: set[str] = set()
+        for c in db_cards:
+            uid = str(c["uid"]).upper()
+            seen_uids.add(uid)
+            merged.append(
+                {
+                    "uid": uid,
+                    "label": str(c["label"]),
+                    "role": str(c["role"]),
+                    "source": "db",
+                    "created_at": c.get("created_at"),
+                }
+            )
+        rfid_roles: dict[str, Any] = self.profiles_doc.get("rfid_roles", {})
+        for raw_uid, entry in rfid_roles.items():
+            uid = str(raw_uid).upper()
+            if uid in seen_uids or not isinstance(entry, dict):
+                continue
+            merged.append(
+                {
+                    "uid": uid,
+                    "label": str(entry.get("label", uid)),
+                    "role": str(entry.get("role", "caregiver")),
+                    "source": "profile",
+                    "created_at": None,
+                }
+            )
+        return merged
+
     async def build_ws_snapshot(
         self, msg_type: Literal["state_snapshot", "state_update"] = "state_snapshot"
     ) -> dict[str, Any]:
         events = await self.store.get_recent_events(limit=15)
         outbox_stats = await self.store.get_outbox_stats()
+        db_rfid_cards = await self.store.list_rfid_cards()
         storage_metrics = await asyncio.to_thread(self.store.get_storage_metrics)
         wlan0_isolated = await asyncio.to_thread(check_wlan0_isolated)
         ap_clients_count = self.get_active_ap_clients_count()
@@ -720,6 +848,11 @@ class EdgeGuardHub:
         if self.last_node_seen_mono is not None:
             seconds_since_seen = round(max(0.0, now_mono - self.last_node_seen_mono), 1)
         seconds_since_activity = round(max(0.0, now_mono - self.last_activity_mono), 1)
+
+        hw_relay = self.sensors.get("hw_relay")
+        hw_gas_alarm = bool(self.sensors.get("hw_gas_alarm", False))
+        effective_relay_active = bool(self.relay_active or hw_relay or hw_gas_alarm)
+        effective_relay_source = "fail_safe" if hw_gas_alarm else self.relay_source
 
         return {
             "type": msg_type,
@@ -731,8 +864,12 @@ class EdgeGuardHub:
             "seconds_since_activity": seconds_since_activity,
             "sensors": self.sensors,
             "relay": {
-                "active": self.relay_active,
-                "source": self.relay_source,
+                "active": effective_relay_active,
+                "hub_active": self.relay_active,
+                "hw_active": hw_relay,
+                "hw_gas_alarm": hw_gas_alarm,
+                "pending_cmd": self.pending_relay_cmd,
+                "source": effective_relay_source,
                 "updated_at": self.relay_updated_at,
             },
             "alarm": {
@@ -741,6 +878,8 @@ class EdgeGuardHub:
                 "active_rules": sorted(self.active_rules),
                 "acknowledged": self.alarm_acknowledged,
             },
+            "last_unknown_rfid": self.last_unknown_rfid,
+            "rfid_cards": self._merge_rfid_cards(db_rfid_cards),
             "careledger_active": list(self.careledger_active_sessions.values()),
             "events": events,
             "outbox": {

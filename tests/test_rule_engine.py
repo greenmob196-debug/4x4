@@ -371,3 +371,134 @@ async def test_vision_roi_alert_triggers_and_respects_child_rfid_suppression(
     )
     assert out2.alarm is False
     assert await _count_events(hub_module, "vision_roi_alert") == 1
+
+
+async def test_manual_relay_command_queued_one_shot_and_consumed_by_telemetry(
+    make_client: Any,
+) -> None:
+    """POST /api/relay pune comanda one-shot în relay_cmd pe următorul /api/telemetry, apoi dispare."""
+    from tests.conftest import TEST_API_KEY
+
+    async with make_client("127.0.0.1", 1234) as client:
+        r_cmd = await client.post("/api/relay", json={"action": "UNLOCK", "duration_ms": 25000})
+        assert r_cmd.status_code == 200
+        assert r_cmd.json()["relay_cmd"] == "UNLOCK:25000"
+
+        telem_payload = {
+            "gas_raw": 190,
+            "mq_warming_up": False,
+            "pir": False,
+            "rfid_uid": None,
+            "temp_c": 23.2,
+            "hum_pct": 47.5,
+            "hw_relay": False,
+            "hw_gas_alarm": False,
+        }
+        r_t1 = await client.post(
+            "/api/telemetry",
+            json=telem_payload,
+            headers={"X-API-Key": TEST_API_KEY},
+        )
+        assert r_t1.status_code == 200
+        assert r_t1.json() == {
+            "ok": True,
+            "alarm": False,
+            "relay": False,
+            "relay_cmd": "UNLOCK:25000",
+        }
+
+        # Al doilea pachet de telemetrie nu mai conține relay_cmd (consumat one-shot)
+        r_t2 = await client.post(
+            "/api/telemetry",
+            json=telem_payload,
+            headers={"X-API-Key": TEST_API_KEY},
+        )
+        assert r_t2.status_code == 200
+        assert r_t2.json() == {"ok": True, "alarm": False, "relay": False}
+
+
+async def test_rfid_live_enrollment_sqlite_auto_unlock_and_revocation(
+    hub_module: Any,
+    make_client: Any,
+    fake_clock: FakeMonotonicClock,
+) -> None:
+    """Scan necunoscut -> last_unknown_rfid; POST /api/rfid/add îl salvează în SQLite; rescanarea declanșează UNLOCK:10000 + CareLedger; delete îl revocă."""
+    h = hub_module.hub
+
+    # 1. Scan card necunoscut -> setează last_unknown_rfid, fără relay_cmd
+    out_unk = await h.process_telemetry(
+        hub_module.TelemetryIn(
+            gas_raw=160,
+            mq_warming_up=False,
+            pir=False,
+            rfid_uid="11223344",
+            temp_c=23.0,
+            hum_pct=52.0,
+            hw_relay=False,
+            hw_gas_alarm=False,
+        )
+    )
+    assert h.last_unknown_rfid == "11223344"
+    assert out_unk.relay_cmd is None
+
+    # 2. Înrolare live prin POST /api/rfid/add (loopback)
+    async with make_client("127.0.0.1", 1234) as client:
+        r_add = await client.post(
+            "/api/rfid/add",
+            json={"uid": "11223344", "label": "Card Nou Demo", "role": "parent"},
+        )
+        assert r_add.status_code == 200
+        assert r_add.json()["ok"] is True
+        assert h.last_unknown_rfid is None
+
+        # 3. După debounce (4s), scanarea cardului înrolat rezolvă rolul din SQLite, face CHECK-IN și trimite UNLOCK:10000
+        fake_clock.advance(4.0)
+        out_ok = await h.process_telemetry(
+            hub_module.TelemetryIn(
+                gas_raw=160,
+                mq_warming_up=False,
+                pir=False,
+                rfid_uid="11223344",
+                temp_c=23.0,
+                hum_pct=52.0,
+                hw_relay=True,
+                hw_gas_alarm=False,
+            )
+        )
+        assert h.sensors["rfid_role"] == "parent"
+        assert h.sensors["hum_pct"] == 52.0
+        assert out_ok.relay_cmd == "UNLOCK:10000"
+        assert "11223344" in h.careledger_active_sessions
+
+        snap = await h.build_ws_snapshot()
+        assert snap["sensors"]["hum_pct"] == 52.0
+        assert snap["relay"]["active"] is True
+        assert snap["relay"]["hw_active"] is True
+        assert any(c["uid"] == "11223344" and c["source"] == "db" for c in snap["rfid_cards"])
+
+        # 4. Revocare prin POST /api/rfid/delete
+        r_del = await client.post("/api/rfid/delete", json={"uid": "11223344"})
+        assert r_del.status_code == 200
+        assert r_del.json()["deleted"] is True
+
+        fake_clock.advance(4.0)
+        out_revoked = await h.process_telemetry(
+            hub_module.TelemetryIn(
+                gas_raw=160,
+                mq_warming_up=False,
+                pir=False,
+                rfid_uid="11223344",
+                temp_c=23.0,
+                hw_relay=False,
+                hw_gas_alarm=True,
+            )
+        )
+        assert h.sensors["rfid_role"] == "unknown"
+        assert h.last_unknown_rfid == "11223344"
+        assert out_revoked.relay_cmd is None
+
+        # Verifică reflectarea fail-safe gaz Arduino în snapshot WS
+        snap_fs = await h.build_ws_snapshot()
+        assert snap_fs["relay"]["active"] is True
+        assert snap_fs["relay"]["hw_gas_alarm"] is True
+        assert snap_fs["relay"]["source"] == "fail_safe"

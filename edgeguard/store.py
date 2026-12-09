@@ -132,6 +132,16 @@ class SQLiteStore:
                     ON alert_outbox(status, next_attempt_at, id);
                     """
                 )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS rfid_cards (
+                        uid TEXT PRIMARY KEY,
+                        label TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    );
+                    """
+                )
                 cur.execute("COMMIT")
             except Exception:
                 cur.execute("ROLLBACK")
@@ -405,6 +415,108 @@ class SQLiteStore:
 
     async def get_outbox_stats(self) -> dict[str, Any]:
         return await asyncio.to_thread(self._get_outbox_stats_sync)
+
+    def _list_rfid_cards_sync(self) -> list[dict[str, Any]]:
+        with self._lock:
+            conn = self._require_conn()
+            rows = conn.execute(
+                """
+                SELECT uid, label, role, created_at
+                FROM rfid_cards
+                ORDER BY created_at DESC, uid ASC
+                """
+            ).fetchall()
+            return [
+                {
+                    "uid": str(r["uid"]),
+                    "label": str(r["label"]),
+                    "role": str(r["role"]),
+                    "created_at": str(r["created_at"]),
+                }
+                for r in rows
+            ]
+
+    async def list_rfid_cards(self) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._list_rfid_cards_sync)
+
+    def _get_rfid_card_sync(self, uid: str) -> dict[str, Any] | None:
+        norm_uid = uid.strip().upper()
+        with self._lock:
+            conn = self._require_conn()
+            row = conn.execute(
+                """
+                SELECT uid, label, role, created_at
+                FROM rfid_cards
+                WHERE uid = ?
+                """,
+                (norm_uid,),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "uid": str(row["uid"]),
+                "label": str(row["label"]),
+                "role": str(row["role"]),
+                "created_at": str(row["created_at"]),
+            }
+
+    async def get_rfid_card(self, uid: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._get_rfid_card_sync, uid)
+
+    def _upsert_rfid_card_sync(
+        self, uid: str, label: str, role: str, created_at: str
+    ) -> dict[str, Any]:
+        norm_uid = uid.strip().upper()
+        clean_label = label.strip()
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO rfid_cards (uid, label, role, created_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(uid) DO UPDATE SET
+                        label = excluded.label,
+                        role = excluded.role,
+                        created_at = excluded.created_at
+                    """,
+                    (norm_uid, clean_label, role, created_at),
+                )
+                cur.execute("COMMIT")
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+            return {
+                "uid": norm_uid,
+                "label": clean_label,
+                "role": role,
+                "created_at": created_at,
+            }
+
+    async def upsert_rfid_card(self, uid: str, label: str, role: str) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self._upsert_rfid_card_sync, uid, label, role, utc_now_iso()
+        )
+
+    def _delete_rfid_card_sync(self, uid: str) -> bool:
+        norm_uid = uid.strip().upper()
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                cur.execute("DELETE FROM rfid_cards WHERE uid = ?", (norm_uid,))
+                deleted = cur.rowcount > 0
+                cur.execute("COMMIT")
+                return deleted
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+
+    async def delete_rfid_card(self, uid: str) -> bool:
+        return await asyncio.to_thread(self._delete_rfid_card_sync, uid)
 
     def get_storage_metrics(self) -> dict[str, Any]:
         try:

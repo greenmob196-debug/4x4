@@ -216,3 +216,170 @@ def test_vision_rotate_snapshots_and_save_latest_snapshot(
         assert saved.stat().st_size > 0
 
     assert len(list(snap_dir.glob("*.jpg"))) == 3
+
+
+def test_serial_bridge_dual_protocol_translation_and_port_autodetect(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Testează traducerea JSON pentru firmware-ul Arduino neatins și auto-detecția portului USB."""
+    # 1. Traducere firmware Arduino neatins ("gas", "warmup", "motion", "rfid", "temp", "hum", "relay", "gas_alarm")
+    legacy_raw = {
+        "gas": 312,
+        "warmup": False,
+        "motion": True,
+        "rfid": "04a1b2c3",
+        "temp": 24.6,
+        "hum": 49.2,
+        "relay": True,
+        "gas_alarm": False,
+    }
+    translated, proto = serial_bridge.normalize_serial_payload(legacy_raw)
+    assert proto == "legacy_usb"
+    assert translated == {
+        "gas_raw": 312,
+        "mq_warming_up": False,
+        "pir": True,
+        "rfid_uid": "04A1B2C3",
+        "temp_c": 24.6,
+        "hum_pct": 49.2,
+        "hw_relay": True,
+        "hw_gas_alarm": False,
+    }
+
+    # 2. Valorile NaN / empty RFID / gas clamp sunt curățate sigur
+    edge_raw = {
+        "gas": 1500,
+        "warmup": True,
+        "motion": False,
+        "rfid": "   ",
+        "temp": "nan",
+        "hum": float("inf"),
+        "relay": False,
+        "gas_alarm": True,
+    }
+    edge_translated, edge_proto = serial_bridge.normalize_serial_payload(edge_raw)
+    assert edge_proto == "legacy_usb"
+    assert edge_translated["gas_raw"] == 1023
+    assert edge_translated["rfid_uid"] is None
+    assert edge_translated["temp_c"] is None
+    assert edge_translated["hum_pct"] is None
+    assert edge_translated["hw_gas_alarm"] is True
+
+    # 3. Formatul node_mega.ino ("gas_raw") trece neatins
+    mega_raw = {
+        "gas_raw": 220,
+        "mq_warming_up": False,
+        "pir": False,
+        "rfid_uid": None,
+        "temp_c": 22.1,
+    }
+    mega_translated, mega_proto = serial_bridge.normalize_serial_payload(mega_raw)
+    assert mega_proto == "node_mega"
+    assert mega_translated == mega_raw
+
+    # 4. Auto-detecție port USB: dacă portul preferat lipsește, alege primul /dev/ttyACM* sau /dev/ttyUSB*
+    existing_dev = tmp_path / "ttyACM0"
+    existing_dev.write_text("", encoding="utf-8")
+    assert serial_bridge.resolve_serial_port(str(existing_dev)) == str(existing_dev)
+
+    monkeypatch.setattr(
+        serial_bridge.glob,
+        "glob",
+        lambda pattern: ["/dev/ttyUSB0"] if "ttyUSB" in pattern else [],
+    )
+    assert serial_bridge.resolve_serial_port(str(tmp_path / "missing_ttyACM0")) == "/dev/ttyUSB0"
+
+
+def test_serial_bridge_legacy_anti_clobbering_on_unlock_and_transitions() -> None:
+    """Anti-clobbering: UNLOCK:10000 nu este suprascris de RELAY_OFF pe heartbeat-urile următoare; RELAY_ON/OFF doar la tranziție."""
+
+    class _SeqForwarder:
+        def __init__(self, responses: list[dict[str, Any]]) -> None:
+            self._responses = list(responses)
+            self.received: list[dict[str, Any]] = []
+
+        def post(self, payload: dict[str, Any]) -> dict[str, Any]:
+            self.received.append(payload)
+            return self._responses.pop(0)
+
+    state = serial_bridge.SerialBridgeState()
+    legacy_line = (
+        json.dumps(
+            {
+                "gas": 180,
+                "warmup": False,
+                "motion": False,
+                "rfid": "",
+                "temp": 23.0,
+                "hum": 45.0,
+                "relay": False,
+                "gas_alarm": False,
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
+
+    fwd = _SeqForwarder(
+        [
+            # 1. Primul pachet (relay=False) -> NU trimite RELAY_OFF inutil
+            {"ok": True, "alarm": False, "relay": False},
+            # 2. Hub returnează comandă one-shot UNLOCK:10000 -> trimite UNLOCK:10000\n
+            {"ok": True, "alarm": False, "relay": False, "relay_cmd": "UNLOCK:10000"},
+            # 3. Heartbeat următor (relay=False, fără relay_cmd) -> NU trimite RELAY_OFF\n (nu anulează UNLOCK!)
+            {"ok": True, "alarm": False, "relay": False},
+            # 4. Alarmă critică Hub (tranziție False -> True) -> trimite RELAY_ON\n
+            {"ok": True, "alarm": True, "relay": True},
+            # 5. Încă în alarmă (True -> True) -> NU spamează RELAY_ON\n
+            {"ok": True, "alarm": True, "relay": True},
+            # 6. Acknowledge (tranziție True -> False) -> trimite RELAY_OFF\n
+            {"ok": True, "alarm": False, "relay": False},
+            # 7. Comandă explicită HOLD_OPEN -> trimite HOLD_OPEN\n
+            {"ok": True, "alarm": False, "relay": False, "relay_cmd": "HOLD_OPEN"},
+        ]
+    )
+
+    assert serial_bridge.process_serial_line(legacy_line, fwd, state) is None  # type: ignore[arg-type]
+    assert serial_bridge.process_serial_line(legacy_line, fwd, state) == b"UNLOCK:10000\n"  # type: ignore[arg-type]
+    assert serial_bridge.process_serial_line(legacy_line, fwd, state) is None  # type: ignore[arg-type]
+    assert serial_bridge.process_serial_line(legacy_line, fwd, state) == b"RELAY_ON\n"  # type: ignore[arg-type]
+    assert serial_bridge.process_serial_line(legacy_line, fwd, state) is None  # type: ignore[arg-type]
+    assert serial_bridge.process_serial_line(legacy_line, fwd, state) == b"RELAY_OFF\n"  # type: ignore[arg-type]
+    assert serial_bridge.process_serial_line(legacy_line, fwd, state) == b"HOLD_OPEN\n"  # type: ignore[arg-type]
+
+
+def test_vision_http_latest_jpg_ram_only_endpoint(tmp_path: Path) -> None:
+    """GET /latest.jpg pe SnapshotHandler returnează 503 fără cadru și 200 image/jpeg RAM-only cu Cache-Control: no-store."""
+    pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    import threading
+    from http.server import ThreadingHTTPServer
+    import vision
+
+    buf = vision.FrameBuffer()
+    handler_cls = vision.create_snapshot_handler(buf)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with httpx.Client(timeout=2.0) as client:
+            # 1. Fără cadru în RAM -> 503
+            r_empty = client.get(f"http://127.0.0.1:{port}/latest.jpg")
+            assert r_empty.status_code == 503
+
+            # 2. Cadru în RAM -> 200 image/jpeg cu semnătură JPEG (0xFFD8), Cache-Control: no-store și 0 scrieri pe disc
+            frame = np.full((vision.FRAME_HEIGHT, vision.FRAME_WIDTH, 3), 90, dtype=np.uint8)
+            buf.update(frame, "2026-12-09T12:00:00.000Z")
+
+            r_ok = client.get(f"http://127.0.0.1:{port}/latest.jpg?t=12345")
+            assert r_ok.status_code == 200
+            assert r_ok.headers.get("content-type") == "image/jpeg"
+            assert r_ok.headers.get("cache-control") == "no-store"
+            assert r_ok.content[:2] == b"\xff\xd8"
+            assert list(tmp_path.iterdir()) == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)

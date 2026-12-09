@@ -7,14 +7,16 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from edgeguard.config import (
     CONTROL_EXACT_PATHS,
     FORBIDDEN_ROOT_INDEX_HTML,
     INDEX_HTML_PATH,
     KIOSK_DEFAULT_HTML_PATH,
+    VISION_LATEST_FRAME_ENDPOINT,
     is_loopback_ip,
     is_telemetry_ip_allowed,
     logger,
@@ -26,6 +28,9 @@ from edgeguard.models import (
     DemoModeUpdateIn,
     PolicyUpdateIn,
     ProfileUpdateIn,
+    RelayControlIn,
+    RfidCardAddIn,
+    RfidCardDeleteIn,
     TelemetryIn,
     TelemetryOut,
     VisionIn,
@@ -163,7 +168,7 @@ async def health_check() -> dict[str, Any]:
     }
 
 
-@app.post("/api/telemetry", response_model=TelemetryOut)
+@app.post("/api/telemetry", response_model=TelemetryOut, response_model_exclude_none=True)
 async def post_telemetry(request: Request, payload: TelemetryIn) -> TelemetryOut:
     client_host = request.client.host if request.client else None
     hub.record_ap_client(client_host)
@@ -255,6 +260,62 @@ async def post_policy(body: PolicyUpdateIn) -> dict[str, Any]:
 async def post_calibrate_mq(body: CalibrateMqIn | None = None) -> dict[str, Any]:
     force = body.force if body is not None else False
     return await hub.calibrate_mq(force=force)
+
+
+@app.post("/api/relay")
+async def post_relay_control(body: RelayControlIn) -> dict[str, Any]:
+    return await hub.control_relay(action=body.action, duration_ms=body.duration_ms)
+
+
+@app.post("/api/rfid/add")
+async def post_rfid_add(body: RfidCardAddIn) -> dict[str, Any]:
+    return await hub.add_rfid_card(uid_raw=body.uid, label=body.label, role=body.role)
+
+
+@app.post("/api/rfid/delete")
+async def post_rfid_delete(body: RfidCardDeleteIn) -> dict[str, Any]:
+    return await hub.delete_rfid_card(uid_raw=body.uid)
+
+
+@app.get("/api/vision/frame")
+async def get_vision_frame() -> Response:
+    """Proxy local RAM-only către http://127.0.0.1:8001/latest.jpg (timeout 1.5s, zero disc)."""
+    timeout = httpx.Timeout(1.5)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.get(VISION_LATEST_FRAME_ENDPOINT)
+            if resp.status_code == 200 and resp.content:
+                return Response(
+                    content=resp.content,
+                    media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store"},
+                )
+    except Exception as exc:
+        logger.debug("Proxy /api/vision/frame indisponibil: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Cadru cameră indisponibil momentan (vision.py)."},
+    )
+
+
+@app.post("/api/vision/snapshot")
+async def post_vision_snapshot() -> Any:
+    """Declanșează un snapshot manual pe disc prin serviciul local vision.py (:8001)."""
+    path = await hub._request_snapshot_nonblocking("manual_kiosk", "info")
+    if path is None:
+        return JSONResponse(
+            status_code=503,
+            content={"ok": False, "detail": "Snapshot indisponibil (verifică vision.py)."},
+        )
+    await store.insert_event(
+        rule="manual_snapshot",
+        severity="info",
+        message=f"Snapshot manual capturat din Kiosk: {path}",
+        acknowledged=True,
+        details={"snapshot_path": path},
+    )
+    await hub.broadcast_state()
+    return {"ok": True, "snapshot_path": path}
 
 
 @app.websocket("/ws")

@@ -35,6 +35,11 @@ VALID_VISION = {
         ("POST", "/api/demo_mode", {"demo_mode": True}),
         ("POST", "/api/policy", {"alert_media_policy": "metadata_only"}),
         ("POST", "/api/calibrate_mq", {"force": True}),
+        ("POST", "/api/relay", {"action": "UNLOCK", "duration_ms": 10000}),
+        ("POST", "/api/rfid/add", {"uid": "AABBCCDD", "label": "Test", "role": "parent"}),
+        ("POST", "/api/rfid/delete", {"uid": "AABBCCDD"}),
+        ("GET", "/api/vision/frame", None),
+        ("POST", "/api/vision/snapshot", {}),
     ],
 )
 async def test_control_routes_forbidden_from_ap_client(
@@ -61,6 +66,9 @@ async def test_control_routes_forbidden_from_ap_client(
         ("POST", "/api/demo_mode", {"demo_mode": True}),
         ("POST", "/api/policy", {"alert_media_policy": "metadata_only"}),
         ("POST", "/api/calibrate_mq", {"force": True}),
+        ("POST", "/api/relay", {"action": "UNLOCK", "duration_ms": 10000}),
+        ("POST", "/api/rfid/add", {"uid": "AABBCCDD", "label": "Test", "role": "parent"}),
+        ("POST", "/api/rfid/delete", {"uid": "AABBCCDD"}),
     ],
 )
 async def test_control_routes_allowed_from_loopback(
